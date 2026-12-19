@@ -405,9 +405,46 @@ function applyAcceptLanguages() {
   }
 }
 
+// Stock's onBeforeInitialXULLayout maximizes a new window when 0.9 x the work
+// area is under 1280x1040. On a small claimed screen applyWindowSize then
+// restored it to the identity's size, but the content side stayed maximized: a
+// page read a normal window at -8,-8 with the maximized top border. AppWindow
+// overwrites those attributes with the XUL store's before the widget takes a
+// size mode (BeforeStartLayout, then SizeShell), so a normal size stored here
+// is what the window starts in; applyWindowSize still maximizes a window that
+// fills the claimed screen. Done here, not in browser-init.js, which a page
+// can load (see the header).
+const BROWSER_DOC = "chrome://browser/content/browser.xhtml";
+const BROWSER_WINDOW_ID = "main-window";
+
+function startIdentityWindowNormal() {
+  const outerWidth = ChromeUtils.camouGetInt("window.outerWidth");
+  const outerHeight = ChromeUtils.camouGetInt("window.outerHeight");
+  const innerWidth = ChromeUtils.camouGetInt("window.innerWidth");
+  const innerHeight = ChromeUtils.camouGetInt("window.innerHeight");
+  if (!(outerWidth || outerHeight || innerWidth || innerHeight)) {
+    return;
+  }
+  const store = Services.xulStore;
+  const width = outerWidth || innerWidth;
+  const height = outerHeight || innerHeight;
+  if (width) {
+    store.setValue(BROWSER_DOC, BROWSER_WINDOW_ID, "width", String(width));
+  }
+  if (height) {
+    store.setValue(BROWSER_DOC, BROWSER_WINDOW_ID, "height", String(height));
+  }
+  store.setValue(BROWSER_DOC, BROWSER_WINDOW_ID, "sizemode", "normal");
+}
+
 export const CamoucatWindow = {
   onStartup() {
     applyAcceptLanguages();
+    try {
+      startIdentityWindowNormal();
+    } catch (e) {
+      debug(`CamoucatWindow startIdentityWindowNormal failed: ${e}`);
+    }
   },
 
   // Called from gBrowserInit.onLoad() with the window. The category's jsGlobal
