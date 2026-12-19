@@ -250,8 +250,8 @@ appropriate.
   border), as does a caller's geometry already in that form, and a window
   maximized later goes back to the identity's size. On a small work area,
   where stock maximizes a new window at startup, a window the identity draws
-  normal stays normal ([startup-maximize-identity-window.patch](browser/patches/startup-maximize-identity-window.patch),
-  [10e3b40](https://github.com/coffeegrind123/camoucat-pro-free/commit/10e3b40e41a7cf5e290e3eaa5ca52480b51b69cf), guard
+  normal stays normal ([CamoucatWindow.sys.mjs](browser/additions/browser/modules/CamoucatWindow.sys.mjs),
+  [ec32a56](https://github.com/coffeegrind123/camoucat-pro-free/commit/ec32a56926c83fca0922a989814dd221b221808e), guard
   [window-fits-screen.py](browser/tests/playwright/patches/window-fits-screen.py)). ([patch](browser/patches/window-sizing-claimed-os.patch),
   [zz-window-presentation.patch](browser/patches/zz-window-presentation.patch),
   [3924094](https://github.com/coffeegrind123/camoucat-pro-free/commit/39240942ecd1e20088209001414b64a1d621d4b5), guard
