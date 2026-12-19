@@ -23,7 +23,7 @@ const BOX = {left: 0, top: 85, width: 1280, height: 800};
 const STOCK_MAX_SAMPLE_PX = 15;
 
 function crossing(from, to) {
-  const dispatch = new MouseDispatch(null, BOX);
+  const dispatch = new MouseDispatch({devicePixelRatio: 1}, BOX);
   return dispatch._crossing(from, to);
 }
 
