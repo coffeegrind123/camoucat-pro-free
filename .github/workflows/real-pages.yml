@@ -1,7 +1,7 @@
 name: Real pages
 
-# Loads a few real pages under each identity OS against the newest browser
-# prerelease (ci/run_real_pages.py), daily, and opens an issue when a page
+# Loads a few real pages under each identity OS against the newest
+# browser release (ci/run_real_pages.py), daily, and opens an issue when a page
 # breaches a memory limit. It needs the network, so it gates nothing: a
 # maintainer triages the issue and labels it `regression` to hold the train
 # (release.yml). Dispatch it with `tag` to check another release.
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Browser release tag to check (default the newest prerelease)
+        description: Browser release tag to check (default the newest browser release)
         required: false
 
 permissions: {}
@@ -47,11 +47,13 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$TAG" ]; then
-            # Browser releases are vX.Y[.Z]-beta.N; library tags have no hyphen.
-            TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isPrerelease \
-              -q '[.[] | select(.isPrerelease and (.tagName | test("^v[0-9.]+-")))][0].tagName')
+            # Browser releases are vX.Y[.Z]-beta.N[-cg.N]; library tags have no hyphen.
+            # Newest browser release, prerelease or not: this fork promotes its
+            # releases to Latest, so a prerelease-only lookup finds none.
+            TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName \
+              -q '[.[] | select(.tagName | test("^v[0-9.]+-"))][0].tagName')
           fi
-          test -n "$TAG" || { echo "::error::no browser prerelease found"; exit 1; }
+          test -n "$TAG" || { echo "::error::no browser release found"; exit 1; }
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-lin.x86_64.zip' --dir "$RUNNER_TEMP"
           unzip -q "$RUNNER_TEMP"/*-lin.x86_64.zip -d "$RUNNER_TEMP/browser"
           # camoucat-bin, or camoufox-bin in a release from before the rename.
