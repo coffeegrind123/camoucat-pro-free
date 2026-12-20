@@ -8,9 +8,9 @@ redirect here.
 
 This fork follows upstream `main` and pins Firefox `159.0.1` / Camoufox `beta.35`
 in [`browser/upstream.sh`](browser/upstream.sh). The current release is
-[`v159.0.1-beta.35-cg.22`](https://github.com/coffeegrind123/camoucat-pro-free/releases/tag/v159.0.1-beta.35-cg.22),
-built from [d46822f](https://github.com/coffeegrind123/camoucat-pro-free/commit/d46822f5f233cd55f1e1c9535b6715664c7b1677),
-which includes upstream 85b24af60; `cg.21` stays published as the rollback.
+[`v159.0.1-beta.35-cg.23`](https://github.com/coffeegrind123/camoucat-pro-free/releases/tag/v159.0.1-beta.35-cg.23),
+built from [f328269](https://github.com/coffeegrind123/camoucat-pro-free/commit/f328269fc584c530b9197700af1bfca345fa1e46),
+which includes upstream 3821749f5; `cg.22` stays published as the rollback.
 Fixes are offered upstream when
 appropriate.
 
@@ -334,8 +334,14 @@ appropriate.
 - **A covered canvas's VideoFrame is the placeholder.** With the canvas cover on,
   `VideoFrame.copyTo()` of a canvas, OffscreenCanvas or ImageBitmap returned the
   real pixels while `getImageData` gave the placeholder (daijro/camoufox#1133).
+  Upstream fixed the same leak in its own form (daijro/camoucat#1179), protecting only
+  `copyTo` and leaving the frame's pixels real, so encoding the frame still
+  carries the real canvas; this fork keeps its own patch, where encoding,
+  clones, workers and drawing back all see the placeholder, and runs upstream's
+  guard with its encoding check reversed.
   ([780373c72](https://github.com/coffeegrind123/camoucat-pro-free/commit/780373c72f811cdbb15590faaa05769386d4149d), guard
-  [video-frame-canvas-readback.py](browser/tests/playwright/patches/video-frame-canvas-readback.py))
+  [video-frame-canvas-readback.py](browser/tests/playwright/patches/video-frame-canvas-readback.py),
+  [video-frame-canvas-protection.py](browser/tests/playwright/patches/video-frame-canvas-protection.py))
 - **A page cannot use more of WebGL than the identity claims.** Every WebGL
   call was validated against the host's GL, so an identity claiming lower limits
   than the host could allocate, link and draw past them. The claimed limits now
@@ -414,7 +420,11 @@ out of scope for that repository.
   Glyph advances and boxes too: each glyph measures by its design advance and
   outline box, unsnapped, as DirectWrite measures it, so `measureText()` reads
   as on stock Windows (FreeType's pixel-snapped boxes showed through the canvas
-  cover). ([97466e8](https://github.com/coffeegrind123/camoucat-pro-free/commit/97466e8e8eb99c88dbfb15ff59314454ace05784), guard
+  cover). The advance is truncated to 16.16 as DirectWrite's is, not rounded,
+  which put some widths one app unit high, most at 175% scaling; the guard
+  checks every scaling step a Windows identity can claim. ([97466e8](https://github.com/coffeegrind123/camoucat-pro-free/commit/97466e8e8eb99c88dbfb15ff59314454ace05784),
+  [dc3edf2b6](https://github.com/coffeegrind123/camoucat-pro-free/commit/dc3edf2b690e5961c18111ba6544744d6d970d2e),
+  [f31079072](https://github.com/coffeegrind123/camoucat-pro-free/commit/f310790720de153b4c1acc30979d594f12148a39), guard
   [measure-text-as-windows.py](browser/tests/playwright/patches/measure-text-as-windows.py))
 - **DirectWrite glyph rendering** for a Windows identity's canvas text
   (`fonts:raster`): DirectWrite's mode choice, TrueType interpreter rules,
@@ -526,6 +536,8 @@ out of scope for that repository.
   Upstream's tests of its `release.yml` (from
   [#1038](https://github.com/daijro/camoufox/pull/1038)) are dropped, since
   that file is not here. ([a0b9c5f7](https://github.com/coffeegrind123/camoucat-pro-free/commit/a0b9c5f7823fce58f8a2d4f6329de63431f4792b))
+  Releases are promoted to Latest, so the daily real-pages check takes the
+  newest browser release, not only a prerelease. ([ed91bfe](https://github.com/coffeegrind123/camoucat-pro-free/commit/ed91bfecaa69fb9e4268bcc3edc936ff7ebe313f))
 - **Releases name this repository under either of its names.** The
   repository was renamed from camoufox-free to camoucat-pro-free with
   upstream's Camoucat rename. The release source map stamps a pin from either
@@ -673,7 +685,7 @@ the rename, for wrappers up to `cg.22`). A stamped pin names its
 fork tag. The source is also available explicitly:
 
 ```bash
-camoucat fetch camoucatprofree/159.0.1-beta.35-cg.22   # camoufoxfree/ with cg.22's wrapper
+camoucat fetch camoucatprofree/159.0.1-beta.35-cg.23
 ```
 
 The release zip can still be installed manually and passed through
