@@ -142,6 +142,12 @@ appropriate.
   so `rel=prefetch` and `rel=preconnect` stopped reaching the network. Ported
   from lang315's [d116e21](https://github.com/lang315/camoufox/commit/d116e21a41c18eb41649a8c6d3a9ff7603f92882). ([bd21c85](https://github.com/coffeegrind123/camoucat-pro-free/commit/bd21c852f730d37e16a0553eb0629c7c08c2fa5f), guard
   [ubo-speculative-loading.py](browser/tests/playwright/patches/ubo-speculative-loading.py))
+- **No `Request.body` or `Request.duplex`, as in stock 159.** Upstream turned on
+  `dom.fetch.streaming_upload` to match a Firefox release rollout that Mozilla
+  no longer serves (checked 2026-12-20), so every page could see two members
+  stock 159 lacks. The pref is back at Firefox's default.
+  ([d79ddf9e1](https://github.com/coffeegrind123/camoucat-pro-free/commit/d79ddf9e131bea7896ff6a6d441f6d9dda8f807d), guard
+  [release-rollouts.py](browser/tests/playwright/patches/release-rollouts.py))
 - **A spoofed voice's `end` reports the time that passed.** It carried the
   length formula's value (exactly 2 s for 25 characters) even when the end came
   late, where a real voice reports the time since `start`. Ported from lang315's
@@ -312,6 +318,13 @@ appropriate.
   (up to 12 of 12 at 125%). Moves now stay inside the content.
   ([905c36b59](https://github.com/coffeegrind123/camoucat-pro-free/commit/905c36b59e13ac6fc8f877e7967b248fa98689e2), guard
   [mouse-boundary-sweep.py](browser/tests/playwright/patches/mouse-boundary-sweep.py))
+- **Top-row moves reach the page at a fractional scale.** At 105% text scale a
+  Linux identity's content starts 84.95 CSS pixels down the window. A move to
+  its top row was snapped to 85, which lands on the device row above, on
+  chrome, so the page saw a `mouseout`. Moves now snap to the first and last device pixels inside
+  the content. ([c51d1622b](https://github.com/coffeegrind123/camoucat-pro-free/commit/c51d1622bd50f4c6950aed5c37f9b8ec43257093),
+  [904e0670a](https://github.com/coffeegrind123/camoucat-pro-free/commit/904e0670addf6cebb60a07adc57a47ae8f5d1d5b), guard
+  [humanize-mouse-trajectory.py](browser/tests/playwright/patches/humanize-mouse-trajectory.py))
 - **Clicks in place count as Windows counts them at high scale.** At 250% and
   300% a click in place hopped 2 device pixels, outside Windows' double-click
   box, so repeated clicks counted 1, 2, 3, 4 instead of 1, 2, 3, 2, 3. An
