@@ -8,9 +8,10 @@ compression dictionaries for every release profile: a server that sends
 Use-As-Dictionary gets Available-Dictionary and dcb/dcz back from stock, and a
 page reads <link>.relList.supports("compression-dictionary") as true (false
 without it; HTMLLinkElement.cpp keys the supported rel set on
-network.http.dictionaries.enable). fetch-streaming-upload-rollout turns on
-dom.fetch.streaming_upload for release 159: Request.prototype has body and
-duplex. camoucat.cfg now sets the rollouts' prefs as defaults.
+network.http.dictionaries.enable). camoucat.cfg now sets the rollouts' prefs as
+defaults. fetch-streaming-upload-rollout (dom.fetch.streaming_upload, release
+>= 159) is no longer served (2026-12-20), so stock 159's Request.prototype has
+no body or duplex, and neither may ours.
 
 The guard also has a dictionary used, over HTTPS: the request for a resource a
 stored dictionary matches must carry Available-Dictionary and end its
@@ -104,9 +105,9 @@ def main() -> int:
         with tempfile.TemporaryDirectory() as tmp:
             supports, targets, streaming = use_dictionary(config, Path(tmp))
         print(f"  {name}: Request has body and duplex = {streaming}")
-        if streaming is not True:
-            failures.append(f"{name}: Request has no body or duplex; every stock 159 release profile has "
-                            "them (fetch-streaming-upload-rollout)")
+        if streaming is not False:
+            failures.append(f"{name}: Request has body and duplex; stock 159 release has neither since "
+                            "fetch-streaming-upload-rollout ended")
         print(f"  {name}: <link>.relList.supports('compression-dictionary') = {supports}; target {targets}")
         if supports is not True:
             failures.append(f"{name}: compression dictionaries are off; every stock 158 release profile has "
@@ -120,7 +121,7 @@ def main() -> int:
         print(f"FAIL: {failure}")
     if failures:
         return 1
-    print("PASS: compression dictionaries and streaming uploads are on, as in stock Firefox's release rollouts.")
+    print("PASS: compression dictionaries are on and used, and streaming uploads off, as in stock Firefox's release.")
     return 0
 
 
