@@ -124,6 +124,7 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "socks5-auth",
         "socks5-proxy-auth",
         "tab-switch-budget",
+        "tracing-frame-snapshots",
         "trusted-events",
         "ubo-lists-frozen",
         "ubo-speculative-loading",
