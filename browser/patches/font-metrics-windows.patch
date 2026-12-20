@@ -129,8 +129,8 @@ diff --git a/gfx/thebes/gfxFT2FontBase.cpp b/gfx/thebes/gfxFT2FontBase.cpp
 +  const FT_Glyph_Metrics& design = face->glyph->metrics;
 +  const float scale = float(GetAdjustedSize() / face->units_per_EM);
 +  if (aAdvance) {
-+    // advance * mFUnitsConvFactor is a float product, then 16.16.
-+    *aAdvance = NS_lround(double(float(design.horiAdvance * scale)) * 65536.0);
++    // advance * mFUnitsConvFactor is a float product, truncated to 16.16.
++    *aAdvance = int32_t(double(float(design.horiAdvance * scale)) * 65536.0);
 +  }
 +  if (aBounds) {
 +    // DWRITE_GLYPH_METRICS: x is the left side bearing, y the top side bearing
