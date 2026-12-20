@@ -248,7 +248,11 @@ appropriate.
   no frame in fullscreen. A Windows identity drawn maximized reports the
   maximized outer size (the available area plus the borders, at minus the
   border), as does a caller's geometry already in that form, and a window
-  maximized later goes back to the identity's size. ([patch](browser/patches/window-sizing-claimed-os.patch),
+  maximized later goes back to the identity's size. On a small work area,
+  where stock maximizes a new window at startup, a window the identity draws
+  normal stays normal ([CamoucatWindow.sys.mjs](browser/additions/browser/modules/CamoucatWindow.sys.mjs),
+  [ec32a56](https://github.com/coffeegrind123/camoucat-pro-free/commit/ec32a56926c83fca0922a989814dd221b221808e), guard
+  [window-fits-screen.py](browser/tests/playwright/patches/window-fits-screen.py)). ([patch](browser/patches/window-sizing-claimed-os.patch),
   [zz-window-presentation.patch](browser/patches/zz-window-presentation.patch),
   [3924094](https://github.com/coffeegrind123/camoucat-pro-free/commit/39240942ecd1e20088209001414b64a1d621d4b5), guard
   [window-sizing-claimed-os.py](browser/tests/playwright/patches/window-sizing-claimed-os.py))
@@ -473,10 +477,6 @@ out of scope for that repository.
 
 ### Build, releases and defaults
 
-- **The sundial stealth check is off.** It opens each build on a detection
-  service upstream's maintainers run; this fork keeps its builds off services
-  it does not run (`ci/sundial.yml`, `enabled: false`).
-  ([4fcfeca](https://github.com/coffeegrind123/camoucat-pro-free/commit/4fcfecac6cdd4f3f1bf453e4bd96e5e0a1a15218))
 - **The build says its ARM64 emulation is fast.** It ships `capabilities.json`
   beside `properties.json` with `"armEmulation": "fast"`, so the launcher
   emulates a drawn ARM CPU (every Apple-GPU Mac) on this build and computes as

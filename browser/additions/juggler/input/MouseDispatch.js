@@ -51,6 +51,10 @@ export const kAckDeadlineMs = 5000;
 // rounding the last move and the exit (context/measure-kit/exit-from-rest).
 const kMaxPointerPxPerMs = 14;
 
+// An edge on a whole device pixel stays on it when float error puts its
+// product with the scale a hair above that pixel.
+const kDevicePixelSlack = 1e-6;
+
 const {Helper} = ChromeUtils.importESModule('resource://gre/modules/juggler/Helper.js');
 const {setTimeout} = ChromeUtils.importESModule('resource://gre/modules/Timer.sys.mjs');
 const helper = new Helper();
@@ -84,10 +88,20 @@ export class MouseDispatch {
     // Snap onto whole pixels fully inside the browser element. Its origin and
     // size can be fractional, and a rounded point on either boundary belongs
     // to chrome rather than content, so no renderer ack arrives (#751, #752).
-    this._originX = Math.ceil(boundingBox.left);
-    this._originY = Math.ceil(boundingBox.top);
-    this._limitX = Math.ceil(boundingBox.left + boundingBox.width) - 1;
-    this._limitY = Math.ceil(boundingBox.top + boundingBox.height) - 1;
+    // The pixels are device pixels: the event is hit-tested at the device
+    // pixel its point rounds to (nsContentUtils::ToWidgetPoint), so at a
+    // fractional scale the first whole CSS pixel inside can round onto one
+    // that starts above the edge. At 1.0526 with the top at 84.95 (device
+    // 89.42), CSS 85 rounded to device 89: the page saw a mouseout at row 0
+    // and the move went unacked for kAckDeadlineMs. At a scale of 1 these are
+    // the whole CSS pixels.
+    const scale = this._win.devicePixelRatio;
+    const first = edge => Math.ceil(edge * scale - kDevicePixelSlack) / scale;
+    const last = edge => (Math.ceil(edge * scale - kDevicePixelSlack) - 1) / scale;
+    this._originX = first(boundingBox.left);
+    this._originY = first(boundingBox.top);
+    this._limitX = last(boundingBox.left + boundingBox.width);
+    this._limitY = last(boundingBox.top + boundingBox.height);
   }
 
   static forBrowser(win, linkedBrowser, eventArgs) {
@@ -260,8 +274,9 @@ export class MouseDispatch {
    * Dispatch one event and wait for the renderer to ack it, under a deadline.
    *
    * Returns the ack event object, or null if none arrived in time -- in which
-   * case the event is dropped and a warning is logged -- or {popup} at once
-   * when an open popup over the point took the event (_popupAt). Never rejects and never
+   * case the event is dropped and a warning is logged -- or {taken} at once
+   * when an open popup over the point (_popupAt) or the compositor took the
+   * event. Never rejects and never
    * waits forever: input dispatch is serialized on activateAndRun()'s
    * process-global chain, so an unbounded wait here wedges every later input
    * event in the process, in every tab, for the life of the browser.
@@ -272,8 +287,9 @@ export class MouseDispatch {
     const popup = this._popupAt(absX, absY);
     // This dispatches to the renderer synchronously.
     const jugglerEventId = this._sendAbsolute(eventType, absX, absY);
-    if (popup)
-      return {jugglerEventId, popup};
+    // Id 0: the compositor kept the event, dragging a scrollbar with it.
+    if (popup || !jugglerEventId)
+      return {jugglerEventId, taken: true};
     // A move reaches the page at the next refresh tick; the renderer acks it
     // on arrival as "mousequeued" (BrowserChild::RecvRealMouseMoveEvent).
     const arrival = eventType === 'mousemove' ? 'mousequeued' : eventType;
@@ -293,8 +309,8 @@ export class MouseDispatch {
    */
   async sendQueuedMove(watcher, deliveryWatcher, x, y) {
     const queued = await this.sendAcked(watcher, 'mousemove', x, y);
-    // A move a popup took never reaches the page either.
-    if (!queued || queued.popup) {
+    // A move something else took never reaches the page either.
+    if (!queued || queued.taken) {
       deliveryWatcher.dispose();
       return null;
     }

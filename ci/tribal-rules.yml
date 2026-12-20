@@ -363,8 +363,10 @@ rules:
     rationale: >-
       A spoofed voice has no engine behind it, and a real voice never errors
       on a plain utterance or ends the instant it starts. So the browser
-      speaks it silently for as long as the text takes at ~150 words per
-      minute. The two config keys that chose between the two tells are gone.
+      speaks it silently. A Windows or macOS identity's voice fires the word
+      boundaries, at the pace, recorded from that OS's own engine; any other
+      voice takes as long as the text does at ~150 words per minute. The two
+      config keys that chose between the two tells are gone.
 
   - id: context-voices-from-pool
     title: A page lists and speaks with only the voices its context lists
@@ -1175,9 +1177,8 @@ rules:
       stood then. With nothing merged in between, the squashed commit has that
       tree exactly, so a second run proves nothing new and only gives
       non-deterministic checks another chance to fail after the merge. Main
-      still runs what the pull request could not, the stealth check, and tests
-      in full whenever its tree differs. A cut reuses main's own gate result,
-      the same check a promotion already requires.
+      tests in full whenever its tree differs. A cut reuses main's own gate
+      result, the same check a promotion already requires.
 
   # -------------------------------------------------------------------------
   # Build
