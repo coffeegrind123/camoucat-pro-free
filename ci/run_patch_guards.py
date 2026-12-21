@@ -57,6 +57,7 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "do-not-track",
         "emoji-fallback-font-faces",
         "fingerprint-setter-seal",
+        "font-alias-allowlist",
         "font-fallback-windows",
         "geolocation-accuracy",
         "headless-claimed-screen",

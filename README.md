@@ -236,12 +236,14 @@ appropriate.
   launch's tables. Ported from introvert's
   [a44e6d1](https://github.com/introvert/camoufox/commit/a44e6d15fa0ce6df438615434d0b12ee5cdd4490).
   (guard [context-webgl-tables.py](browser/tests/playwright/patches/context-webgl-tables.py))
-- **Font aliases only where the claimed OS resolves them.** The font bundle
-  added every fonts.conf alias to every base and to the essential floor, so
-  every macOS draw reported names whose absence marks newer macOS versions,
-  and every Linux draw reported Calibri and Cambria without their
-  metric-compatible targets. A base now carries an alias only where that OS
+- **A native identity claims an alias only where its OS version resolves it.**
+  The font bundle added every fonts.conf alias to every base and to the
+  essential floor, so a macOS launch on a Mac reported names whose absence
+  marks newer macOS versions. A base now carries an alias only where that OS
   version resolves it, and the essential floor is what every base shares.
+  Every other identity presents a recorded Firefox font list whole, as
+  upstream's do (#1283), except the one Linux list whose only family is
+  Twemoji Mozilla, which leaves a page no text face.
   Ported from introvert's
   [d44921e](https://github.com/introvert/camoufox/commit/d44921e7e8103486aa8ef1232edee1ce5089d3e9).
   ([ae1f515](https://github.com/coffeegrind123/camoucat-pro-free/commit/ae1f51504418287b2f8dbedc4650073f72e48207))
@@ -351,11 +353,11 @@ appropriate.
   (a Windows identity's `provokingVertexWEBGL()` on Linux closed it).
   ([302cde2a0](https://github.com/coffeegrind123/camoucat-pro-free/commit/302cde2a023137c55449c82d2008369c664be705), guard
   [webgl-claimed-limits-enforced.py](browser/tests/playwright/patches/webgl-claimed-limits-enforced.py))
-- **Ubuntu 24.04 identities have Bitstream Charter and Courier 10 Pitch.** A
-  24.04 desktop installs `xfonts-scalable`, whose Type 1 faces no Linux identity
-  had. The fork's `font-bundle-cf1` adds them (upstream's v1 otherwise), and the
-  `ubuntu2404` base claims them; 26.04 does not install the package. They leave
-  again with Firefox 161, which drops Type 1 (daijro/camoufox#1148).
+- **Bitstream Charter and Courier 10 Pitch.** An Ubuntu 24.04 desktop installs
+  `xfonts-scalable`, whose Type 1 faces upstream's bundle lacks. The fork's
+  `font-bundle-cf2` is upstream's v2 plus them, so a caller's font list may
+  name both; no recorded list does. They leave again with Firefox 161, which
+  drops Type 1 (daijro/camoufox#1148).
   ([1b2d88c0f](https://github.com/coffeegrind123/camoucat-pro-free/commit/1b2d88c0f0a63aeb46f142bbe54469904840207e))
 - **WebGL answers as the claimed device where a page reads no pixel.** A
   claim above the host's limit stayed the host's: every Windows identity on
