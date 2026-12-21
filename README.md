@@ -206,7 +206,9 @@ appropriate.
   `Intl`, `navigator.languages`, Accept-Language q-values, isolated worlds,
   dedicated/shared/service workers, AudioWorklets, requests without a browsing
   context, and built-in strings. Changing one context does not overwrite the
-  launch locale or another context. Ported from introvert's
+  launch locale or another context. Its timezone also reaches a service worker
+  in a process none of its pages used
+  ([01a5ee8](https://github.com/coffeegrind123/camoucat-pro-free/commit/01a5ee8913ab8b6fa8e1abf2ba42f46c0aaeeabd)). Ported from introvert's
   [2829c78](https://github.com/introvert/camoufox/commit/2829c78ef4193887f98f7c969754d62a4bac109c),
   [e27d15e](https://github.com/introvert/camoufox/commit/e27d15eec319ea1185f326f837aeba70949b5a99),
   [9e3303c](https://github.com/introvert/camoufox/commit/9e3303c168aa3f5599f52f3252ac62951a8af471)
@@ -548,6 +550,10 @@ out of scope for that repository.
   ([446760e](https://github.com/coffeegrind123/camoucat-pro-free/commit/446760e75c514b9253e45e76806ad797cf2f6304),
   [0ad6947](https://github.com/coffeegrind123/camoucat-pro-free/commit/0ad6947b7b44cf1f9ff2ea27bd97cff5109e07b2),
   [c74eea1](https://github.com/coffeegrind123/camoucat-pro-free/commit/c74eea1d55700f60304d1911da835b5d009b8a69))
+- **The patch stack replays without a build.** `patchstack.py verify` applies
+  every patch in order to clean copies of the files the stack touches, byte for
+  byte, and `regen` rewrites one patch from the prepared source.
+  ([patchstack.py](browser/scripts/patchstack.py), [2dd90d6](https://github.com/coffeegrind123/camoucat-pro-free/commit/2dd90d65fe7546b3a10cb730cf8124f0d348e80d), [0728956](https://github.com/coffeegrind123/camoucat-pro-free/commit/0728956556aa55363f45913cfe8412dc619e30d7))
 - **Releases are tag-driven and do not wait for Tests.** Pushing a matching
   `v<version>-<release>-cg.<n>` tag starts the release workflow; pushing to
   `main` does not create a release. The release workflow fails before building

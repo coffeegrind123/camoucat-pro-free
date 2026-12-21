@@ -35,12 +35,11 @@ it cannot draw. `make fonts-extract` stamps the unpacked tree with that sha256
 (`browser/bundle/fonts/.bundle-sha256`), so re-running it is free — which is what lets
 `package-*` and `stage-fonts` depend on it unconditionally.
 
-The asset is hosted by this repository, never by a fork: a build input that
-lives in someone's personal account breaks the moment that account renames the
-repo or deletes the release.
+This fork hosts its own asset, so a build never depends on another repository
+keeping a release.
 
 Publishing a new bundle: rebuild the archive, `python3 browser/scripts/fetch-fonts.py
---write-spec <archive> --tag font-bundle-vN`, then upload it under that tag.
+--write-spec <archive> --tag font-bundle-cfN`, then upload it under that tag.
 Font-bundle tags are excluded from `build.yml`, so they do not trigger a browser
 build or appear among the browser downloads.
 
@@ -67,8 +66,8 @@ copy per OS instead made 41% of the bundle byte-identical duplicates (2955 files
 set unchanged.
 
 This fork builds with `font-bundle-cf2`: upstream's `font-bundle-v2` plus Ubuntu
-24.04's eight `xfonts-scalable` Type 1 faces. `font-bundle-v2` added the families real Firefox devices
-report that the first could not draw: the Office and optional-feature fonts of
+24.04's eight `xfonts-scalable` Type 1 faces. `font-bundle-v2` added the families
+real Firefox devices report that the first could not draw: the Office and optional-feature fonts of
 Windows 11, the fonts macOS downloads on demand (Hei, Kaiti, Yu Gothic, Osaka,
 Toppan, Nanum and others) taken from macOS 27, and on Linux Bitstream Vera,
 Adwaita, the Noto CJK extra weights, the static Open Sans and STIX Two faces,
@@ -130,11 +129,10 @@ that OS's own groups (827 / 824 / 851 faces).
 
 The reverse direction of invariant 1 is deliberately loose: an OS renders more
 families than it ever reports (546 renderable vs 292 reportable on Windows,
-1064 vs 562 on macOS, 669 vs 366 on Linux; `gen-fonts-json.py --dump-union`
+1065 vs 562 on macOS, 671 vs 368 on Linux; `gen-fonts-json.py --dump-union`
 lists the gap). Those are names a real OS never presents as a family — weight-variant
-subfamilies DirectWrite folds into their parent ("Barlow Black"), the bare
-`Sitka` / `Segoe UI Variable` umbrella names, and CJK families a stock install
-does not report. They stay renderable but unreported.
+subfamilies DirectWrite folds into their parent ("Barlow Black"), and CJK
+families a stock install does not report. They stay renderable but unreported.
 
 ## How `fonts.json` is derived (`browser/scripts/gen-fonts-json.py`)
 
@@ -153,6 +151,11 @@ Matching is case-insensitive, as Gecko's lookup is. The same run writes
 families all render, with its probability, renormalised over those lists. It
 prints the families BrowserForge records that the bundle cannot render, and the
 share of real lists that are drawable.
+
+The committed `fonts.json[mac]` holds 29 names more than the generator writes:
+the localized names of macOS's system font (`Systemschrift`, `Police système`,
+...), which render on a macOS identity. Put them back after a regeneration; the
+driver's `test_font_data_renders.py` fails without them.
 
 Namespace matters here and is easy to get wrong: Windows and macOS enumerate the
 **legacy family** (nameID 1), while Linux enumerates through **fontconfig**.
@@ -180,8 +183,10 @@ Deliberate choices:
   Light/Semilight rules (`Courier -> Courier New`, `Helvetica -> Arial`,
   `Calibri Light -> Calibri`, ...) and the families Windows has as `.fon` files
   FreeType cannot read (`Script -> Segoe Script`) are unconditional in
-  `browser/bundle/fontconfig/windows/fonts.conf`, because every Windows install
-  resolves them and there is no per-launch fontconfig hook.
+  `browser/bundle/fontconfig/windows/fonts.conf`, because there is no per-launch
+  fontconfig hook. The identity's list decides which of them a page sees: stock
+  Firefox on Windows 11 answers `Roman` and `Franklin Gothic` but not `Script`,
+  so `Script` is in some recorded lists and not in the Windows base.
 - **macOS TTC weight names are reported where the version has them.** The
   confs rewrite `American Typewriter Semibold`, `Futura Bold`, `STIX Two Math
   Regular`, ... to their base family. A real Mac registers those as families but
@@ -197,8 +202,9 @@ Deliberate choices:
   substitution, so a Linux list with `C059` and without `Century` measures
   `Century` as missing, as real Firefox on Linux does.
   `browser/tests/playwright/patches/font-alias-allowlist.py` checks it.
-- **`Twemoji Mozilla` is reportable on Linux** (a CreepJS Linux marker, and
-  Firefox exposes its bundled font to content). Not reported on macOS.
+- **`Twemoji Mozilla` is reportable on Linux and Windows**: Firefox exposes its
+  bundled font to content there, and every recorded list has it. Not reported on
+  macOS.
 
 ## The per-launch draw (`fingerprints._generate_random_font_subset`)
 
@@ -206,7 +212,9 @@ An identity reports one font list a real Firefox device of its OS reported,
 drawn from `font-lists.json` by how common it is. A list put together from
 parts, a base plus independent additions, is a combination no device may have,
 and a page that compares an identity's fonts with real devices of its kind can
-tell.
+tell. Stock Firefox 162 on Windows 11 answers `Sitka`, `Sitka Text`,
+`Segoe UI Variable` and `Segoe UI Variable Text`, and none of the other optical
+sizes; the drawn lists used to claim all of them, and no recorded list does.
 
 | OS | real lists | drawable | share of real devices drawable |
 |----|-----------:|---------:|-------------------------------:|
@@ -305,7 +313,7 @@ scripts in three generics against stock Windows (at least 160 of 168 match).
 ```
 python3 browser/scripts/verify-fonts.py          # full: builds a fontconfig cache over the bundle, minutes on first run
 python3 browser/scripts/verify-fonts.py --quick  # constants, draws and layout only
-cd python && python3 -m pytest -q -k "font or humanize or launch_environment"
+(cd ../camoucore/python && python3 -m pytest camoucat/tests -q -k "font or launch_environment")
 ```
 
 The full run checks, per OS: `fonts.json[os]` ⊆ what `fc-list` publishes (aliases
@@ -327,6 +335,6 @@ default sans.
 - **The macOS base weights (0.20 / 0.65 / 0.15) are estimates.** They decide
   only a native macOS identity's base. There is no version-share data source
   behind them.
-- **Rendering is Linux's.** A Windows or macOS identity on a Linux host reports
-  and draws that OS's families, rasterised by FreeType, not by DirectWrite or
-  CoreText.
+- **Some rendering is still FreeType's.** On a Linux host a Windows identity's
+  canvas text follows DirectWrite only where "Another OS's identity on a Linux
+  host" says so, and a macOS identity's is rasterised by FreeType, not CoreText.

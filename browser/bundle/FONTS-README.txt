@@ -9,7 +9,7 @@ be measured.
 WHAT IS HERE
 
 NOTHING, until you run `make fetch-fonts`. The bundle is a RELEASE ASSET, not
-repo content: ~2.1 GB extracted, ~843 MB as .tar.xz. GitHub rejects files over
+repo content: ~2.6 GB extracted, ~1.2 GB as .tar.xz. GitHub rejects files over
 100 MiB, and an xz archive cannot be delta-compressed, so committing it would
 append the whole archive to history on every font change. It is pinned by
 scripts/data/font-bundle.json (asset name + size + sha256) so a given commit
@@ -28,14 +28,14 @@ set of OSes that use it:
     LM LW MW       used by two
     LMW            used by all three
 
-    1513 faces, 2.1 GB, with bundle/fonts/groups.json recording which groups
+    1624 faces, 2.6 GB, with bundle/fonts/groups.json recording which groups
     each OS reads:
-        lin -> L + LM + LMW + LW    (792 files)
-        mac -> LM + LMW + M + MW    (779 files)
-        win -> LMW + LW + MW + W    (809 files)
+        lin -> L + LM + LMW + LW    (851 faces)
+        mac -> LM + LMW + M + MW    (824 faces)
+        win -> LMW + LW + MW + W    (827 faces)
 
 The bundle used to be three per-OS directories, which meant 41% of it (1.63 GB)
-was byte-identical copies of the same faces. Grouping removed that without
+was byte-identical copies of the same faces (figures of the first bundle). Grouping removed that without
 changing a single reportable family -- the driver's fonts.json was
 byte-identical across the change.
 
@@ -58,7 +58,9 @@ SOURCES
 
 - Linux: the Tor Browser bundle set plus Ubuntu / Mint desktop defaults
   (Noto, DejaVu, Ubuntu, Liberation, URW base35, ...) and the open additions
-  (LibreOffice, developer and web fonts) Holo's fonts-manifests.ts draws from.
+  (LibreOffice, developer and web fonts) Holo's fonts-manifests.ts draws from,
+  Bitstream Vera, Adwaita and the Noto CJK extra weights, and Ubuntu 24.04's
+  xfonts-scalable Type 1 faces (Bitstream Charter, Courier 10 Pitch).
 - Windows: the Windows 11 default families (measured on real hardware; the
   Windows 10 base was dropped from the model on 2026-09-23), the Office and
   Pan-European FOD sets, LibreOffice, and open developer/web fonts.
