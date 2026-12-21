@@ -176,7 +176,8 @@ appropriate.
   string pref over 4 KiB. Font and voice lists over 3 KiB are stored in chunks
   and reassembled from a generation header, so every content-process page and
   worker sees the context's own lists. A context font list replaces the launch
-  list instead of intersecting it. ([efcb4c6](https://github.com/coffeegrind123/camoucat-pro-free/commit/efcb4c6c192dc20228995625616661a943f00ce3))
+  list instead of intersecting it (guard
+  [context-font-list-replaces.py](browser/tests/playwright/patches/context-font-list-replaces.py)). ([efcb4c6](https://github.com/coffeegrind123/camoucat-pro-free/commit/efcb4c6c192dc20228995625616661a943f00ce3))
 - **A context keeps voice names that hold a comma.** A context's voice list
   was passed comma-separated, and Windows names hold commas ("Microsoft Hanhan -
   Chinese (Traditional, Taiwan)"), so one such name emptied the context's whole
