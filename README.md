@@ -277,6 +277,11 @@ appropriate.
   normal stays normal ([CamoucatWindow.sys.mjs](browser/additions/browser/modules/CamoucatWindow.sys.mjs),
   [ec32a56](https://github.com/coffeegrind123/camoucat-pro-free/commit/ec32a56926c83fca0922a989814dd221b221808e), guard
   [window-fits-screen.py](browser/tests/playwright/patches/window-fits-screen.py)).
+  At 175%, where every CSS size divides by 60/34, the content area is measured
+  at that scale too: a maximized window on a 3840 px display is 2190 wide beside
+  a 2176 px screen, not 2228 beside 2194
+  ([2a7f90d](https://github.com/coffeegrind123/camoucat-pro-free/commit/2a7f90d1ec61d7445ada7446d694a375974cfd11), same guard).
+  ([patch](browser/patches/window-sizing-claimed-os.patch),
   [zz-window-presentation.patch](browser/patches/zz-window-presentation.patch),
   [3924094](https://github.com/coffeegrind123/camoucat-pro-free/commit/39240942ecd1e20088209001414b64a1d621d4b5), guard
   [window-sizing-claimed-os.py](browser/tests/playwright/patches/window-sizing-claimed-os.py))
