@@ -131,6 +131,13 @@ appropriate.
   drawn again. Ported from lang315's
   [2c84114](https://github.com/lang315/camoufox/commit/2c841145054c3c155c6fae60a0c1752598db9cd8).
   ([676a50e](https://github.com/coffeegrind123/camoucat-pro-free/commit/676a50ea330da50ea759ac59562e98b3e73e6b08))
+- **A double click keeps its gap after a long hold.** The second press is due
+  by 85% of the OS's double-click time, and a hold past about 280 ms took the
+  gap's share: 7 of 565 double clicks on Linux read 3 to 52 ms between release
+  and press. A hold now ends where the shortest gap still fits.
+  ([b72ad77](https://github.com/coffeegrind123/camoucat-pro-free/commit/b72ad773a6e652ad382d9071a055edb792533ae2), guards
+  [driven-dblclick-gap.py](browser/tests/playwright/patches/driven-dblclick-gap.py),
+  [delay.test.mjs](browser/tests/juggler/delay.test.mjs))
 - **The browser's own traffic stays on one context proxy.** With proxies on
   contexts only, the shared push connection and update checks took the newest
   proxied context's proxy, so they moved between proxies as contexts opened and
@@ -177,7 +184,13 @@ appropriate.
   and reassembled from a generation header, so every content-process page and
   worker sees the context's own lists. A context font list replaces the launch
   list instead of intersecting it (guard
-  [context-font-list-replaces.py](browser/tests/playwright/patches/context-font-list-replaces.py)). ([efcb4c6](https://github.com/coffeegrind123/camoucat-pro-free/commit/efcb4c6c192dc20228995625616661a943f00ce3))
+  [context-font-list-replaces.py](browser/tests/playwright/patches/context-font-list-replaces.py)).
+  Where the launch OS's `monospace` font is not in it, `monospace` is Courier
+  New, not the default sans (guard
+  [context-os-system-font.py](browser/tests/playwright/patches/context-os-system-font.py)).
+  ([efcb4c6](https://github.com/coffeegrind123/camoucat-pro-free/commit/efcb4c6c192dc20228995625616661a943f00ce3),
+  [a8296c3](https://github.com/coffeegrind123/camoucat-pro-free/commit/a8296c3619a8f715da5b30bfab4a557160bc932a),
+  [c7bbc76](https://github.com/coffeegrind123/camoucat-pro-free/commit/c7bbc763ee5c497ea3ad29e520fecfc0dacaac7f))
 - **A context keeps voice names that hold a comma.** A context's voice list
   was passed comma-separated, and Windows names hold commas ("Microsoft Hanhan -
   Chinese (Traditional, Taiwan)"), so one such name emptied the context's whole
