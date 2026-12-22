@@ -131,7 +131,15 @@ diff --git a/dom/ipc/BrowserParent.cpp b/dom/ipc/BrowserParent.cpp
 index 8b4018fefd..51b9c42ae9 100644
 --- a/dom/ipc/BrowserParent.cpp
 +++ b/dom/ipc/BrowserParent.cpp
-@@ -1192,6 +1192,33 @@ void BrowserParent::UpdateDimensions(const LayoutDeviceIntRect& rect,
+@@ -68,6 +68,7 @@
+ #include "nsContentPermissionHelper.h"
+ #include "nsContentUtils.h"
+ #include "nsDebug.h"
++#include "nsDeviceContext.h"
+ #include "nsFocusManager.h"
+ #include "nsFrameLoader.h"
+ #include "nsFrameLoaderOwner.h"
+@@ -1192,6 +1193,39 @@ void BrowserParent::UpdateDimensions(const LayoutDeviceIntRect& rect,
      mChromeOffset = chromeOffset;
  
      (void)SendUpdateDimensions(GetDimensionInfo());
@@ -152,10 +160,16 @@ index 8b4018fefd..51b9c42ae9 100644
 +  if (!bc || !bc->IsTop()) {
 +    return;
 +  }
++  // CSS sizes divide by a whole number of app units per device pixel: by 60/34
++  // on a display at 1.75, where a 3840 px content area is 2176 wide.
++  const CSSToLayoutDeviceScale layoutScale(
++      float(AppUnitsPerCSSPixel()) /
++      float(nsDeviceContext::ComputeAppUnitsPerDevPixelForWidgetScale(
++          mDefaultScale)));
 +  const CSSIntRect content(
 +      RoundedToInt(LayoutDevicePoint(mClientOffset + mChromeOffset) /
-+                   mDefaultScale),
-+      RoundedToInt(mDimensions / mDefaultScale));
++                   layoutScale),
++      RoundedToInt(mDimensions / layoutScale));
 +  if (bc->GetCamouContentRect() != content) {
 +    (void)bc->SetCamouContentRect(content);
 +  }
@@ -165,7 +179,7 @@ index 8b4018fefd..51b9c42ae9 100644
    }
  }
  
-@@ -1206,6 +1233,7 @@ void BrowserParent::SizeModeChanged(const nsSizeMode& aSizeMode) {
+@@ -1206,6 +1240,7 @@ void BrowserParent::SizeModeChanged(const nsSizeMode& aSizeMode) {
    if (!mIsDestroyed && aSizeMode != mSizeMode) {
      mSizeMode = aSizeMode;
      (void)SendSizeModeChanged(aSizeMode);

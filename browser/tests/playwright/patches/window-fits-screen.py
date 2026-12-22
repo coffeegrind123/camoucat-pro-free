@@ -17,6 +17,18 @@ Several fresh launches per OS, each a new drawn identity:
               work area's origin less the left and top borders, the work
               area plus the borders in size
 
+Then Windows displays at 175%, which drawn identities rarely hit. Firefox divides
+every CSS size there by 60/34 (devicePixelRatio, a whole number of app units per
+device pixel), not by 1.75: a 3840 px display is 2176 wide, and a maximized window,
+12 px larger a side, 2190. Outer sizes divided by 1.75 (2208) until Firefox 147
+(bug 1998555), as fpgen's records at 175% do. The display read 2194, with the
+window past it.
+
+    display   the launch reports that screen, avail, maximized outer, innerWidth
+              and position
+    normal    a window that is not maximized reads its own size and position, and
+              its content 12 device px in
+
     python browser/tests/playwright/patches/window-fits-screen.py
 """
 
@@ -27,9 +39,67 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import launch_kwargs  # noqa: E402
 
 LAUNCHES = 6
+RATIO = 60 / 34
+BORDER = 12  # device px a side at 175%
+# (screen, avail, maximized outer) on 3840x2160, 2880x1800 and 1920x1080 at 175%: device px / RATIO.
+DISPLAYS = (
+    ((2176, 1224), (2176, 1176), (2190, 1190)),
+    ((1632, 1020), (1632, 972), (1646, 986)),
+    ((1088, 612), (1088, 564), (1102, 578)),
+)
 READ = """() => ({outer: [outerWidth, outerHeight], inner: [innerWidth, innerHeight],
   avail: [screen.availWidth, screen.availHeight], at: [screenX, screenY],
-  origin: [screen.availLeft, screen.availTop], dpr: devicePixelRatio})"""
+  origin: [screen.availLeft, screen.availTop], dpr: devicePixelRatio,
+  screen: [screen.width, screen.height], content: [mozInnerScreenX, mozInnerScreenY]})"""
+
+
+def fingerprint_at_175(screen, avail, outer, at):
+    """A drawn Windows identity on that display."""
+    from camoucat.fingerprints import generate_fingerprint
+
+    fp = generate_fingerprint(os="windows")
+    fp["screen"].update(width=screen[0], height=screen[1], availWidth=avail[0], availHeight=avail[1],
+                        availLeft=0, availTop=0)
+    fp["window"].update(devicePixelRatio=RATIO, outerWidth=outer[0], outerHeight=outer[1],
+                        screenX=at[0], screenY=at[1])
+    return fp
+
+
+def read_at_175(screen, avail, outer, at) -> dict:
+    from camoucat.sync_api import Camoucat
+
+    fp = fingerprint_at_175(screen, avail, outer, at)
+    with Camoucat(**launch_kwargs(os="windows", headless=True, fingerprint=fp,
+                                  i_know_what_im_doing=True)) as browser:
+        page = browser.new_page(no_viewport=True)
+        page.goto("about:blank")
+        # The window is held at the identity's size through startup.
+        page.wait_for_timeout(1000)
+        return page.evaluate(READ)
+
+
+def check_175() -> list:
+    failures = []
+    for screen, avail, outer in DISPLAYS:
+        got = read_at_175(screen, avail, outer, (-7, -7))
+        want = {"screen": list(screen), "avail": list(avail), "outer": list(outer), "at": [-7, -7]}
+        wrong = {key: (got[key], value) for key, value in want.items() if got[key] != value}
+        if got["inner"][0] != avail[0]:
+            wrong["innerWidth"] = (got["inner"][0], avail[0])
+        if abs(got["dpr"] - RATIO) > 1e-6:
+            wrong["devicePixelRatio"] = (got["dpr"], RATIO)
+        print(f"  175%    {got}{f'  <- (got, want) {wrong}' if wrong else ''}")
+        if wrong:
+            failures.append(f"display {screen[0]}x{screen[1]} at 175%: (got, want) {wrong}")
+
+    at = (400, 100)
+    got = read_at_175(*DISPLAYS[0][:2], (1400, 900), at)
+    left = at[0] + BORDER / RATIO
+    ok = got["outer"] == [1400, 900] and got["at"] == list(at) and abs(got["content"][0] - left) <= 1
+    print(f"  normal  {got}{'' if ok else f'  <- wants outer 1400x900 at {at}, content at x {left:.1f}'}")
+    if not ok:
+        failures.append(f"normal window at 175%: {got}, wants outer 1400x900 at {at}, content at x {left:.1f}")
+    return failures
 
 
 def maximized_windows(got: dict) -> bool:
@@ -47,7 +117,7 @@ def maximized_windows(got: dict) -> bool:
 def main() -> int:
     from camoucat.sync_api import Camoucat
 
-    failures = []
+    failures = check_175()
     for os_name in ("linux", "windows", "macos"):
         for _ in range(LAUNCHES):
             with Camoucat(**launch_kwargs(os=os_name, headless=True, i_know_what_im_doing=True)) as browser:
@@ -65,7 +135,7 @@ def main() -> int:
         print(f"FAIL: {failure}")
     if failures:
         return 1
-    print(f"PASS: every window fits its claimed screen ({LAUNCHES} launches per OS).")
+    print(f"PASS: every window fits its claimed screen ({LAUNCHES} launches per OS), at 175% too.")
     return 0
 
 

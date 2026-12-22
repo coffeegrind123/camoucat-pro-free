@@ -531,7 +531,8 @@ inline std::optional<std::array<uint32_t, 4>> GetRect(std::string_view left,
 
 // The screen the identity claims, for a widget layer that has only that one
 // screen (headless, the launcher's virtual display): its rect at the origin
-// and its available rect inside it, in device pixels at aScale.
+// and its available rect inside it, in device pixels on a display at
+// aDisplayScale.
 // screen.availLeft/availTop are desktop coordinates, so on a second monitor
 // the available rect starts at x 1920. Moving it by the screen's own offset
 // (whatever of it runs past the screen) keeps it inside the screen: otherwise
@@ -553,7 +554,16 @@ inline int32_t PanelPixels(int64_t aCss, double aScale) {
   return nearest;
 }
 
-inline std::optional<ClaimedScreen> GetClaimedScreen(double aScale) {
+// The scale Firefox lays pages out at on a display at aScale: a device pixel is
+// a whole number of app units, 60 to a CSS pixel, so 1.75 is laid out at 60/34
+// and a 3840 px panel is 2176 CSS px wide, not 2194.
+inline double LayoutScale(double aScale) {
+  const long appUnits = std::lround(60.0 / aScale);
+  return 60.0 / static_cast<double>(appUnits > 1 ? appUnits : 1);
+}
+
+inline std::optional<ClaimedScreen> GetClaimedScreen(double aDisplayScale) {
+  const double scale = LayoutScale(aDisplayScale);
   auto width = GetUint32("screen.width");
   auto height = GetUint32("screen.height");
   if (!width || !*width || !height || !*height) return std::nullopt;
@@ -564,11 +574,11 @@ inline std::optional<ClaimedScreen> GetClaimedScreen(double aScale) {
     avail[0] -= std::max<int64_t>(0, avail[0] + avail[2] - *width);
     avail[1] -= std::max<int64_t>(0, avail[1] + avail[3] - *height);
   }
-  auto px = [aScale](int64_t v) {
-    return static_cast<int32_t>(std::lround(v * aScale));
+  auto px = [scale](int64_t v) {
+    return static_cast<int32_t>(std::lround(v * scale));
   };
-  const int32_t panelWidth = PanelPixels(*width, aScale);
-  const int32_t panelHeight = PanelPixels(*height, aScale);
+  const int32_t panelWidth = PanelPixels(*width, scale);
+  const int32_t panelHeight = PanelPixels(*height, scale);
   // An available rect as wide or tall as the screen is so in device pixels too.
   return ClaimedScreen{
       {0, 0, panelWidth, panelHeight},
