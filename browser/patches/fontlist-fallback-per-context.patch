@@ -109,6 +109,27 @@ index 26880ca..dd7167d 100644
        fallback->FindFontForChar(&data);
        if (data.mBestMatch) {
          RefPtr<gfxFont> font = check(data.mBestMatch, FontFamily(fallback));
+@@ -2361,6 +2394,20 @@ void gfxPlatformFontList::ResolveGenericFontNames(
+                                      genericFamilies, langGroup,
+                                      aGenericFamilies);
+ 
++  // Camoucat: the font prefs name the launch OS's fonts (Consolas), so a
++  // context that lists another OS's can be left with none here. `monospace`
++  // then fell through to the default sans, a proportional face, which no
++  // device has. Every recorded Windows and macOS list has Courier New, and so
++  // do both bundles.
++  if (aGenericType == StyleGenericFontFamily::Monospace &&
++      aGenericFamilies->IsEmpty() && ContextWithFontList()) {
++    genericFamilies.Clear();
++    genericFamilies.AppendElement("Courier New"_ns);
++    GetFontFamiliesFromGenericFamilies(aFontVisibilityProvider, aGenericType,
++                                       genericFamilies, langGroup,
++                                       aGenericFamilies);
++  }
++
+ #if 0  // dump out generic mappings
+     printf("%s ===> ", NamePref(generic, langGroupStr).get());
+     for (uint32_t k = 0; k < aGenericFamilies->Length(); k++) {
 diff --git a/gfx/thebes/gfxTextRun.cpp b/gfx/thebes/gfxTextRun.cpp
 index ed4b968..85134fd 100644
 --- a/gfx/thebes/gfxTextRun.cpp

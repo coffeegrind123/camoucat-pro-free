@@ -14,6 +14,11 @@ next to the launch OS's interface font:
 Each context here is probed for its platform, the family `font: caption`
 computes to, and whether `system-ui` measures as that OS's interface family.
 
+`monospace` has to stay a fixed-pitch face too. The font prefs name the launch
+OS's (Consolas), which the macOS context does not list, so it was left with no
+family and drew the default sans: Helvetica, "monospace" and "monospace" alone
+all measured alike.
+
     python browser/tests/playwright/patches/context-os-system-font.py
 """
 
@@ -43,6 +48,7 @@ PROBE = """(uiFamily) => {
     platform: navigator.platform,
     caption,
     systemUiIsUiFamily: width('40px system-ui') === width(`40px "${uiFamily}", monospace`),
+    monospaceIsFixedPitch: (ctx.font = '40px monospace', ctx.measureText('iiiiiiiiii').width === ctx.measureText('mmmmmmmmmm').width),
     uiFamilyInstalled: width(`40px "${uiFamily}", monospace`) !== width('40px monospace'),
   };
 }"""
@@ -77,6 +83,8 @@ def main() -> int:
         if got["caption"] != caption:
             failures.append(f"{got['platform']}: font: caption computes to {got['caption']!r}, "
                             f"expected {caption!r}")
+        if not got["monospaceIsFixedPitch"]:
+            failures.append(f"{got['platform']}: monospace draws a proportional face")
         if not got["uiFamilyInstalled"]:
             failures.append(f"{got['platform']}: {ui_family} is not available, so system-ui cannot be checked")
         elif not got["systemUiIsUiFamily"]:
