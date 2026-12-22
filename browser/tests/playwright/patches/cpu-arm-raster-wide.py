@@ -109,7 +109,9 @@ def draw(narrow: bool) -> dict:
     env.pop(NARROW, None)
     if narrow:
         env[NARROW] = "1"
-    with Camoucat(**launch_kwargs(os="linux", env=env,
+    # Both launches claim one font list. Each draws its own otherwise, and with
+    # Noto Sans in one and only DejaVu Sans in the other the text differs.
+    with Camoucat(**launch_kwargs(os="linux", env=env, fonts=["Noto Sans"], i_know_what_im_doing=True,
                                   firefox_user_prefs={"general.cpu_identity": 3})) as browser:
         page = browser.new_page()
         page.goto("about:blank")
