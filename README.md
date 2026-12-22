@@ -131,6 +131,13 @@ appropriate.
   drawn again. Ported from lang315's
   [2c84114](https://github.com/lang315/camoufox/commit/2c841145054c3c155c6fae60a0c1752598db9cd8).
   ([676a50e](https://github.com/coffeegrind123/camoucat-pro-free/commit/676a50ea330da50ea759ac59562e98b3e73e6b08))
+- **A double click keeps its gap after a long hold.** The second press is due
+  by 85% of the OS's double-click time, and a hold past about 280 ms took the
+  gap's share: 7 of 565 double clicks on Linux read 3 to 52 ms between release
+  and press. A hold now ends where the shortest gap still fits.
+  ([b72ad77](https://github.com/coffeegrind123/camoucat-pro-free/commit/b72ad773a6e652ad382d9071a055edb792533ae2), guards
+  [driven-dblclick-gap.py](browser/tests/playwright/patches/driven-dblclick-gap.py),
+  [delay.test.mjs](browser/tests/juggler/delay.test.mjs))
 - **The browser's own traffic stays on one context proxy.** With proxies on
   contexts only, the shared push connection and update checks took the newest
   proxied context's proxy, so they moved between proxies as contexts opened and
@@ -176,7 +183,14 @@ appropriate.
   string pref over 4 KiB. Font and voice lists over 3 KiB are stored in chunks
   and reassembled from a generation header, so every content-process page and
   worker sees the context's own lists. A context font list replaces the launch
-  list instead of intersecting it. ([efcb4c6](https://github.com/coffeegrind123/camoucat-pro-free/commit/efcb4c6c192dc20228995625616661a943f00ce3))
+  list instead of intersecting it (guard
+  [context-font-list-replaces.py](browser/tests/playwright/patches/context-font-list-replaces.py)).
+  Where the launch OS's `monospace` font is not in it, `monospace` is Courier
+  New, not the default sans (guard
+  [context-os-system-font.py](browser/tests/playwright/patches/context-os-system-font.py)).
+  ([efcb4c6](https://github.com/coffeegrind123/camoucat-pro-free/commit/efcb4c6c192dc20228995625616661a943f00ce3),
+  [a8296c3](https://github.com/coffeegrind123/camoucat-pro-free/commit/a8296c3619a8f715da5b30bfab4a557160bc932a),
+  [c7bbc76](https://github.com/coffeegrind123/camoucat-pro-free/commit/c7bbc763ee5c497ea3ad29e520fecfc0dacaac7f))
 - **A context keeps voice names that hold a comma.** A context's voice list
   was passed comma-separated, and Windows names hold commas ("Microsoft Hanhan -
   Chinese (Traditional, Taiwan)"), so one such name emptied the context's whole
@@ -206,7 +220,9 @@ appropriate.
   `Intl`, `navigator.languages`, Accept-Language q-values, isolated worlds,
   dedicated/shared/service workers, AudioWorklets, requests without a browsing
   context, and built-in strings. Changing one context does not overwrite the
-  launch locale or another context. Ported from introvert's
+  launch locale or another context. Its timezone also reaches a service worker
+  in a process none of its pages used
+  ([01a5ee8](https://github.com/coffeegrind123/camoucat-pro-free/commit/01a5ee8913ab8b6fa8e1abf2ba42f46c0aaeeabd)). Ported from introvert's
   [2829c78](https://github.com/introvert/camoufox/commit/2829c78ef4193887f98f7c969754d62a4bac109c),
   [e27d15e](https://github.com/introvert/camoufox/commit/e27d15eec319ea1185f326f837aeba70949b5a99),
   [9e3303c](https://github.com/introvert/camoufox/commit/9e3303c168aa3f5599f52f3252ac62951a8af471)
@@ -236,12 +252,14 @@ appropriate.
   launch's tables. Ported from introvert's
   [a44e6d1](https://github.com/introvert/camoufox/commit/a44e6d15fa0ce6df438615434d0b12ee5cdd4490).
   (guard [context-webgl-tables.py](browser/tests/playwright/patches/context-webgl-tables.py))
-- **Font aliases only where the claimed OS resolves them.** The font bundle
-  added every fonts.conf alias to every base and to the essential floor, so
-  every macOS draw reported names whose absence marks newer macOS versions,
-  and every Linux draw reported Calibri and Cambria without their
-  metric-compatible targets. A base now carries an alias only where that OS
+- **A native identity claims an alias only where its OS version resolves it.**
+  The font bundle added every fonts.conf alias to every base and to the
+  essential floor, so a macOS launch on a Mac reported names whose absence
+  marks newer macOS versions. A base now carries an alias only where that OS
   version resolves it, and the essential floor is what every base shares.
+  Every other identity presents a recorded Firefox font list whole, as
+  upstream's do (#1283), except the one Linux list whose only family is
+  Twemoji Mozilla, which leaves a page no text face.
   Ported from introvert's
   [d44921e](https://github.com/introvert/camoufox/commit/d44921e7e8103486aa8ef1232edee1ce5089d3e9).
   ([ae1f515](https://github.com/coffeegrind123/camoucat-pro-free/commit/ae1f51504418287b2f8dbedc4650073f72e48207))
@@ -325,6 +343,11 @@ appropriate.
   the content. ([c51d1622b](https://github.com/coffeegrind123/camoucat-pro-free/commit/c51d1622bd50f4c6950aed5c37f9b8ec43257093),
   [904e0670a](https://github.com/coffeegrind123/camoucat-pro-free/commit/904e0670addf6cebb60a07adc57a47ae8f5d1d5b), guard
   [humanize-mouse-trajectory.py](browser/tests/playwright/patches/humanize-mouse-trajectory.py))
+- **A humanized curve along the edge leaves within one sample.** With the
+  content's top on a fractional pixel (text scaled to 105%), its first row
+  counted as hidden, and a step there left the page 29 to 102 px from the last
+  mousemove, in 4 of 1521 exits. ([28c5f55](https://github.com/coffeegrind123/camoucat-pro-free/commit/28c5f554bed0a515a55ae37fa3c486f29e644189),
+  test [snap.test.mjs](browser/tests/juggler/snap.test.mjs))
 - **Clicks in place count as Windows counts them at high scale.** At 250% and
   300% a click in place hopped 2 device pixels, outside Windows' double-click
   box, so repeated clicks counted 1, 2, 3, 4 instead of 1, 2, 3, 2, 3. An
@@ -351,11 +374,11 @@ appropriate.
   (a Windows identity's `provokingVertexWEBGL()` on Linux closed it).
   ([302cde2a0](https://github.com/coffeegrind123/camoucat-pro-free/commit/302cde2a023137c55449c82d2008369c664be705), guard
   [webgl-claimed-limits-enforced.py](browser/tests/playwright/patches/webgl-claimed-limits-enforced.py))
-- **Ubuntu 24.04 identities have Bitstream Charter and Courier 10 Pitch.** A
-  24.04 desktop installs `xfonts-scalable`, whose Type 1 faces no Linux identity
-  had. The fork's `font-bundle-cf1` adds them (upstream's v1 otherwise), and the
-  `ubuntu2404` base claims them; 26.04 does not install the package. They leave
-  again with Firefox 161, which drops Type 1 (daijro/camoufox#1148).
+- **Bitstream Charter and Courier 10 Pitch.** An Ubuntu 24.04 desktop installs
+  `xfonts-scalable`, whose Type 1 faces upstream's bundle lacks. The fork's
+  `font-bundle-cf2` is upstream's v2 plus them, so a caller's font list may
+  name both; no recorded list does. They leave again with Firefox 161, which
+  drops Type 1 (daijro/camoufox#1148).
   ([1b2d88c0f](https://github.com/coffeegrind123/camoucat-pro-free/commit/1b2d88c0f0a63aeb46f142bbe54469904840207e))
 - **WebGL answers as the claimed device where a page reads no pixel.** A
   claim above the host's limit stayed the host's: every Windows identity on
@@ -546,6 +569,10 @@ out of scope for that repository.
   ([446760e](https://github.com/coffeegrind123/camoucat-pro-free/commit/446760e75c514b9253e45e76806ad797cf2f6304),
   [0ad6947](https://github.com/coffeegrind123/camoucat-pro-free/commit/0ad6947b7b44cf1f9ff2ea27bd97cff5109e07b2),
   [c74eea1](https://github.com/coffeegrind123/camoucat-pro-free/commit/c74eea1d55700f60304d1911da835b5d009b8a69))
+- **The patch stack replays without a build.** `patchstack.py verify` applies
+  every patch in order to clean copies of the files the stack touches, byte for
+  byte, and `regen` rewrites one patch from the prepared source.
+  ([patchstack.py](browser/scripts/patchstack.py), [2dd90d6](https://github.com/coffeegrind123/camoucat-pro-free/commit/2dd90d65fe7546b3a10cb730cf8124f0d348e80d), [0728956](https://github.com/coffeegrind123/camoucat-pro-free/commit/0728956556aa55363f45913cfe8412dc619e30d7))
 - **Releases are tag-driven and do not wait for Tests.** Pushing a matching
   `v<version>-<release>-cg.<n>` tag starts the release workflow; pushing to
   `main` does not create a release. The release workflow fails before building

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {load} from './gecko.mjs';
 
-const {normalDelay, logNormalDelay} = await load('input/HumanDelay.js');
+const {normalDelay, logNormalDelay, clickHold, clickGap, kDoubleClickShare} = await load('input/HumanDelay.js');
 
 // mulberry32: the draws stay the same from run to run.
 function seeded(seed) {
@@ -71,7 +71,7 @@ const callers = [
   ['keyInterval', normalDelay, [238.66, 111.6, 80]],
   ['modifierLead', normalDelay, [62.5, 16, 35]],
   ['modifierTrail', normalDelay, [42.5, 13, 20]],
-  ['clickHold', logNormalDelay, [95, 0.42, 50]],
+  ['clickHold', logNormalDelay, [95, 0.42, 50, 270]],
   ['clickGap', logNormalDelay, [110, 0.32, 70, 180]],
   ['hoverDwell', logNormalDelay, [125, 0.5, 60, 240]],
 ];
@@ -84,6 +84,19 @@ for (const [name, draw, args] of callers) {
     const onBound = xs.filter(x => x === min || x === max).length;
     assert.equal(onBound, 0, `${onBound} of ${xs.length} draws on a bound`);
     assert.ok(xs.every(x => x >= min && x <= max));
+  });
+}
+
+// A double click's second press is due by a share of the OS's double-click time after its first
+// (PageHandler.js _clickPacing). A hold past what that leaves took it from the gap: 3 ms on the page.
+for (const clickMs of [400, 500]) {
+  test(`a hold leaves the shortest gap its time at ${clickMs} ms`, () => {
+    const random = seeded(77);
+    const holds = Array.from({length: 20000}, () => clickHold(clickMs, random));
+    const gaps = Array.from({length: 20000}, () => clickGap(random));
+    assert.ok(Math.max(...holds) + Math.min(...gaps) <= kDoubleClickShare * clickMs + 1,
+      `hold ${Math.max(...holds)} + gap ${Math.min(...gaps)}`);
+    assert.ok(Math.min(...holds) >= 50 && Math.min(...gaps) >= 70 && Math.max(...gaps) <= 180);
   });
 }
 

@@ -47,3 +47,31 @@ export function normalDelay(mean, sd, min = 0, max = Infinity, random = Math.ran
 export function logNormalDelay(medianMs, sigma, min = 0, max = Infinity, random = Math.random) {
   return withinBounds(() => medianMs * Math.exp(sigma * standardNormal(random)), min, max);
 }
+
+// The share of the OS's double-click time a double click's second press may come
+// after its first: inside it with room for the dispatch itself.
+export const kDoubleClickShare = 0.85;
+const kMinClickGap = 70;
+
+/**
+ * How long a person's button stays up between the clicks of a double click:
+ * 110 ms median, sigma 0.32, kept within 70-180 ms.
+ */
+export function clickGap(random = Math.random) {
+  return logNormalDelay(110, 0.32, kMinClickGap, 180, random);
+}
+
+/**
+ * How long a person holds a mouse button for a click, where the OS counts two
+ * presses within `clickMs` as a double click. Human press durations are
+ * right-skewed (arXiv 2607.26935 centres them on 100-120 ms), so this is a
+ * log-normal with a 95 ms median, sigma 0.42, never under 50 ms.
+ *
+ * Any click may turn out to be a double click's first, so the hold leaves room
+ * for the shortest gap before the second press is due. Without that end, 7 of
+ * 565 double clicks on Linux read a gap of 3 to 52 ms, each after a hold of 290
+ * ms or more.
+ */
+export function clickHold(clickMs, random = Math.random) {
+  return logNormalDelay(95, 0.42, 50, kDoubleClickShare * clickMs - kMinClickGap, random);
+}

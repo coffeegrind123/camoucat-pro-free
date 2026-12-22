@@ -63,7 +63,7 @@ def main() -> int:
     results = probe(resolve_binary())
     failures = []
     for name, hs in results.items():
-        # A person's hold has no ceiling (PageHandler.js clickHold), only its floor.
+        # A loaded runner can add to a hold (HumanDelay.js clickHold), so only its floor is checked.
         want = (380, 600) if "delay=400" in name else (45, float("inf"))
         if not hs or min(hs) < want[0] or max(hs) > want[1]:
             failures.append(f"{name}: button held {hs} ms, want {want[0]}-{want[1]}")

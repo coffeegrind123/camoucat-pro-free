@@ -95,13 +95,21 @@ export class MouseDispatch {
     // 89.42), CSS 85 rounded to device 89: the page saw a mouseout at row 0
     // and the move went unacked for kAckDeadlineMs. At a scale of 1 these are
     // the whole CSS pixels.
+    const inside = this._pixelsInside(boundingBox);
+    this._originX = inside.left;
+    this._originY = inside.top;
+    this._limitX = inside.right;
+    this._limitY = inside.bottom;
+  }
+
+  /**
+   * The first and last device pixels wholly inside a rect, in CSS pixels.
+   */
+  _pixelsInside({left, top, width, height}) {
     const scale = this._win.devicePixelRatio;
     const first = edge => Math.ceil(edge * scale - kDevicePixelSlack) / scale;
     const last = edge => (Math.ceil(edge * scale - kDevicePixelSlack) - 1) / scale;
-    this._originX = first(boundingBox.left);
-    this._originY = first(boundingBox.top);
-    this._limitX = last(boundingBox.left + boundingBox.width);
-    this._limitY = last(boundingBox.top + boundingBox.height);
+    return {left: first(left), top: first(top), right: last(left + width), bottom: last(top + height)};
   }
 
   static forBrowser(win, linkedBrowser, eventArgs) {
@@ -141,10 +149,11 @@ export class MouseDispatch {
     const stack = this._browser?.closest('.browserStack');
     if (!stack)
       return true;
-    const clip = stack.getBoundingClientRect();
+    // In device pixels, as the point is clamped: whole CSS pixels left out the
+    // edge row at a fractional scale (snap.test.mjs).
+    const clip = this._pixelsInside(stack.getBoundingClientRect());
     const {x: absX, y: absY} = this.toAbsolute(x, y);
-    return absX >= Math.ceil(clip.left) && absX <= Math.ceil(clip.left + clip.width) - 1 &&
-           absY >= Math.ceil(clip.top) && absY <= Math.ceil(clip.top + clip.height) - 1;
+    return absX >= clip.left && absX <= clip.right && absY >= clip.top && absY <= clip.bottom;
   }
 
   /**

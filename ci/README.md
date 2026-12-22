@@ -103,7 +103,7 @@ permanently, to the commit the wrapper pins, because coffeegrind123/camoucore
 has no published release for the default path to install.
 
 The generators that write driver data (`browser/scripts/gen-fonts-json.py`,
-`gen-font-groups.py`) write into a camoucore checkout: `--camoucore <dir>`,
+`gen-font-bases.py`) write into a camoucore checkout: `--camoucore <dir>`,
 `CAMOUCORE_DIR`, or a `camoucore` directory next to this checkout. Their output
 lands through a camoucore pull request. The drift checks here
 (`verify-fonts.py`, `ci/tests/test_essential_aliases.py`,

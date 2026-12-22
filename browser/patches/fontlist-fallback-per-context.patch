@@ -37,7 +37,7 @@ index 26880ca..dd7167d 100644
      return false;
    }
    // Chrome documents are not inspectable by the page and they need the host's
-@@ -917,9 +926,17 @@ bool gfxPlatformFontList::MaskedFontListAppliesTo(
+@@ -917,9 +926,16 @@ bool gfxPlatformFontList::MaskedFontListAppliesTo(
  bool gfxPlatformFontList::MaskedFontListBlocks(
      FontVisibilityProvider* aFontVisibilityProvider,
      const nsACString& aLowercaseFamily) {
@@ -47,18 +47,17 @@ index 26880ca..dd7167d 100644
 +  if (!MaskedFontListAppliesTo(aFontVisibilityProvider)) {
 +    return false;
 +  }
-+  if (MaskConfig::HasFontAllowlist() &&
-+      !MaskConfig::IsFontAllowed(std::string_view(
-+          aLowercaseFamily.BeginReading(), aLowercaseFamily.Length()))) {
-+    return true;
++  // A context's own list replaces the launch's: held to both, it lost every
++  // font it claims and the launch does not.
++  if (const uint32_t ctx = ContextWithFontList()) {
++    return !mozilla::dom::FontListManager::IsFontAllowed(ctx, aLowercaseFamily);
 +  }
-+  const uint32_t ctx = ContextWithFontList();
-+  return ctx &&
-+         !mozilla::dom::FontListManager::IsFontAllowed(ctx, aLowercaseFamily);
++  return !MaskConfig::IsFontAllowed(std::string_view(
++      aLowercaseFamily.BeginReading(), aLowercaseFamily.Length()));
  }
  
  // Used if a stylo thread wants to trigger InitOtherFamilyNames in the main
-@@ -1264,11 +1281,19 @@ already_AddRefed<gfxFont> gfxPlatformFontList::SystemFindFontForChar(
+@@ -1264,11 +1280,19 @@ already_AddRefed<gfxFont> gfxPlatformFontList::SystemFindFontForChar(
    MOZ_ASSERT(!mCodepointsWithNoFonts[level].test(aCh),
               "don't call for codepoints already known to be unsupported");
  
@@ -79,7 +78,7 @@ index 26880ca..dd7167d 100644
      gfxFontEntry* fontEntry = nullptr;
      auto& fallbackFamily = mReplacementCharFallbackFamily[level];
      if (fallbackFamily.mShared) {
-@@ -1343,12 +1368,14 @@ already_AddRefed<gfxFont> gfxPlatformFontList::SystemFindFontForChar(
+@@ -1343,12 +1367,14 @@ already_AddRefed<gfxFont> gfxPlatformFontList::SystemFindFontForChar(
  
    // no match? add to set of non-matching codepoints
    if (!font) {
@@ -96,7 +95,7 @@ index 26880ca..dd7167d 100644
        mReplacementCharFallbackFamily[level] = fallbackFamily;
      }
    }
-@@ -1424,6 +1451,13 @@ already_AddRefed<gfxFont> gfxPlatformFontList::CommonFontFallback(
+@@ -1424,6 +1450,13 @@ already_AddRefed<gfxFont> gfxPlatformFontList::CommonFontFallback(
        if (!fallback || !IsVisibleToCSS(*fallback, level)) {
          continue;
        }
@@ -110,6 +109,27 @@ index 26880ca..dd7167d 100644
        fallback->FindFontForChar(&data);
        if (data.mBestMatch) {
          RefPtr<gfxFont> font = check(data.mBestMatch, FontFamily(fallback));
+@@ -2361,6 +2394,20 @@ void gfxPlatformFontList::ResolveGenericFontNames(
+                                      genericFamilies, langGroup,
+                                      aGenericFamilies);
+ 
++  // Camoucat: the font prefs name the launch OS's fonts (Consolas), so a
++  // context that lists another OS's can be left with none here. `monospace`
++  // then fell through to the default sans, a proportional face, which no
++  // device has. Every recorded Windows and macOS list has Courier New, and so
++  // do both bundles.
++  if (aGenericType == StyleGenericFontFamily::Monospace &&
++      aGenericFamilies->IsEmpty() && ContextWithFontList()) {
++    genericFamilies.Clear();
++    genericFamilies.AppendElement("Courier New"_ns);
++    GetFontFamiliesFromGenericFamilies(aFontVisibilityProvider, aGenericType,
++                                       genericFamilies, langGroup,
++                                       aGenericFamilies);
++  }
++
+ #if 0  // dump out generic mappings
+     printf("%s ===> ", NamePref(generic, langGroupStr).get());
+     for (uint32_t k = 0; k < aGenericFamilies->Length(); k++) {
 diff --git a/gfx/thebes/gfxTextRun.cpp b/gfx/thebes/gfxTextRun.cpp
 index ed4b968..85134fd 100644
 --- a/gfx/thebes/gfxTextRun.cpp

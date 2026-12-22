@@ -4,8 +4,11 @@ A driver's double click leaves the button up between its clicks as long as a per
 Playwright's dblclick() sends both clicks back to back, so the page saw the
 second press under 10 ms after the first release (every Playwright variant;
 stock 158.0.1 Linux by OS input: tens of milliseconds). Juggler now holds the second press a person's gap after the
-release (PageHandler.js clickGap, 70-180 ms), with clickHold() before it, so
+release (HumanDelay.js clickGap, 70-180 ms), with clickHold() before it, so
 press to press stays inside the OS double-click time and dblclick still fires.
+The hold ends early enough to leave the shortest gap its time: it had no end, and
+7 of 565 double clicks read a gap of 3 to 52 ms, each after a hold of 290 ms or
+more (browser/tests/juggler/delay.test.mjs).
 
 The first press came under 10 ms after the move that brought the pointer
 onto the button (stock: under 250 ms): a press after a move now waits a person's dwell on the target
@@ -71,7 +74,8 @@ def main() -> int:
         if not g:
             failures.append(f"{name}: not two presses and two releases")
         elif not 60 <= g["upDown"] <= 200:
-            failures.append(f"{name}: second press {g['upDown']} ms after the first release, want 60-200")
+            failures.append(f"{name}: second press {g['upDown']} ms after the first release "
+                            f"(presses {g['pressToPress']} ms apart), want 60-200")
         elif g["pressToPress"] > 450 or g["dblclick"] != 1:
             failures.append(f"{name}: presses {g['pressToPress']} ms apart, {g['dblclick']} dblclick, want <450 and 1")
         elif g["overDown"] is None or not 50 <= g["overDown"] < 250:
