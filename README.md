@@ -8,9 +8,12 @@ redirect here.
 
 This fork follows upstream `main` and pins Firefox `159.0.1` / Camoufox `beta.35`
 in [`browser/upstream.sh`](browser/upstream.sh). The current release is
-[`v159.0.1-beta.35-cg.23`](https://github.com/coffeegrind123/camoucat-pro-free/releases/tag/v159.0.1-beta.35-cg.23),
-built from [f328269](https://github.com/coffeegrind123/camoucat-pro-free/commit/f328269fc584c530b9197700af1bfca345fa1e46),
-which includes upstream 3821749f5; `cg.22` stays published as the rollback.
+[`v159.0.1-beta.35-cg.24`](https://github.com/coffeegrind123/camoucat-pro-free/releases/tag/v159.0.1-beta.35-cg.24),
+built from [6f5881d](https://github.com/coffeegrind123/camoucat-pro-free/commit/6f5881da0d90d28e0c7b62e480a95cf51a342425),
+which includes upstream a1a70a191; `cg.23` stays published as the rollback.
+**Install `cg.24`'s launcher from [5f67721](https://github.com/coffeegrind123/camoucat-pro-free/commit/5f6772166f48c4a0ff63a3ea8d7128e57c697754), not
+from its tag.** With the tag's launcher a Windows identity draws buttons, inputs
+and selects in the wrong font, which a page can measure.
 Fixes are offered upstream when
 appropriate.
 
@@ -457,7 +460,7 @@ out of scope for that repository.
 - **DirectWrite glyph rendering** for a Windows identity's canvas text
   (`fonts:raster`): DirectWrite's mode choice, TrueType interpreter rules,
   scan converter with dropout control, and Skia mask gamma, so glyph pixels
-  equal stock Windows Firefox's instead of FreeType's. ([c87d513](https://github.com/coffeegrind123/camoucat-pro-free/commit/c87d513442819ea55811d5d1b9aaa83b450d6809), [57cc375](https://github.com/coffeegrind123/camoucat-pro-free/commit/57cc375a338260f4cf99490b260f884ce4360757), [485796f](https://github.com/coffeegrind123/camoucat-pro-free/commit/485796f5aa7b06aca7165891655ef654d7ae4b56), [5af32b8](https://github.com/coffeegrind123/camoucat-pro-free/commit/5af32b85cfe7cf46d53600cd14b8e0696374ff4e), [bada081](https://github.com/coffeegrind123/camoucat-pro-free/commit/bada0817aedbe4aa377773502d64bc8777234e01), guard
+  equal stock Windows Firefox's instead of FreeType's, at every display scale. ([c87d513](https://github.com/coffeegrind123/camoucat-pro-free/commit/c87d513442819ea55811d5d1b9aaa83b450d6809), [57cc375](https://github.com/coffeegrind123/camoucat-pro-free/commit/57cc375a338260f4cf99490b260f884ce4360757), [485796f](https://github.com/coffeegrind123/camoucat-pro-free/commit/485796f5aa7b06aca7165891655ef654d7ae4b56), [5af32b8](https://github.com/coffeegrind123/camoucat-pro-free/commit/5af32b85cfe7cf46d53600cd14b8e0696374ff4e), [bada081](https://github.com/coffeegrind123/camoucat-pro-free/commit/bada0817aedbe4aa377773502d64bc8777234e01), [4ba0bbf](https://github.com/coffeegrind123/camoucat-pro-free/commit/4ba0bbfb15a8baaf6d4f28a31273237b2700c7cb), guard
   [canvas-glyphs-as-windows.py](browser/tests/playwright/patches/canvas-glyphs-as-windows.py))
 - **macOS UCS4 cmaps** are read for a macOS identity, so Geneva, Apple Symbols
   and Heiti render instead of sitting unused in the font list. ([82092da](https://github.com/coffeegrind123/camoucat-pro-free/commit/82092dac9937b7d87fd62cd64c84a4197f32ee0b))
@@ -661,7 +664,9 @@ Each [release](https://github.com/coffeegrind123/camoucat-pro-free/releases) is 
 Linux x86_64 browser zip. There is no separate checksum asset; GitHub exposes
 the zip's SHA-256 in the release asset's `digest` field. Install the launcher
 from the commit the release tag points at, so the two agree about config
-properties. It is the `camoucat` wrapper in `packages/camoucat/pypi`, which brings
+properties (for `cg.24`, from
+[5f67721](https://github.com/coffeegrind123/camoucat-pro-free/commit/5f6772166f48c4a0ff63a3ea8d7128e57c697754), which has
+the same ones and the form control fix). It is the `camoucat` wrapper in `packages/camoucat/pypi`, which brings
 the coffeegrind123/camoucore commit it pins; PyPI's `camoucat`, `camoufox` and
 `camoucore` are upstream's, and this fork publishes none of them:
 
@@ -717,7 +722,7 @@ the rename, for wrappers up to `cg.22`). A stamped pin names its
 fork tag. The source is also available explicitly:
 
 ```bash
-camoucat fetch camoucatprofree/159.0.1-beta.35-cg.23
+camoucat fetch camoucatprofree/159.0.1-beta.35-cg.24
 ```
 
 The release zip can still be installed manually and passed through
