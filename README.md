@@ -343,6 +343,11 @@ appropriate.
   the content. ([c51d1622b](https://github.com/coffeegrind123/camoucat-pro-free/commit/c51d1622bd50f4c6950aed5c37f9b8ec43257093),
   [904e0670a](https://github.com/coffeegrind123/camoucat-pro-free/commit/904e0670addf6cebb60a07adc57a47ae8f5d1d5b), guard
   [humanize-mouse-trajectory.py](browser/tests/playwright/patches/humanize-mouse-trajectory.py))
+- **A humanized curve along the edge leaves within one sample.** With the
+  content's top on a fractional pixel (text scaled to 105%), its first row
+  counted as hidden, and a step there left the page 29 to 102 px from the last
+  mousemove, in 4 of 1521 exits. ([28c5f55](https://github.com/coffeegrind123/camoucat-pro-free/commit/28c5f554bed0a515a55ae37fa3c486f29e644189),
+  test [snap.test.mjs](browser/tests/juggler/snap.test.mjs))
 - **Clicks in place count as Windows counts them at high scale.** At 250% and
   300% a click in place hopped 2 device pixels, outside Windows' double-click
   box, so repeated clicks counted 1, 2, 3, 4 instead of 1, 2, 3, 2, 3. An
