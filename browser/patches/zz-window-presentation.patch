@@ -1,8 +1,8 @@
 diff --git a/docshell/base/BrowsingContext.h b/docshell/base/BrowsingContext.h
-index 7b5123ac34..4a9dadf43f 100644
+index 7b5123ac34..9808dd1fa0 100644
 --- a/docshell/base/BrowsingContext.h
 +++ b/docshell/base/BrowsingContext.h
-@@ -356,6 +356,10 @@ struct EmbedderColorSchemes {
+@@ -356,6 +356,17 @@ struct EmbedderColorSchemes {
    /* Camoufox: whether that window is fullscreen, where stock has no frame. */ \
    FIELD(CamouFullscreen, bool,                                                 \
          {.mTopOnly = true, .mCanSet = CanSet::ParentOnly})                     \
@@ -10,14 +10,29 @@ index 7b5123ac34..4a9dadf43f 100644
 +   * frame (zz-window-presentation.patch). */                                  \
 +  FIELD(CamouMaximized, bool,                                                  \
 +        {.mTopOnly = true, .mCanSet = CanSet::ParentOnly})                     \
++  /* Camoufox: at a display scale pages are not laid out at (1.75, laid out at \
++   * 60/34), that scale, which the window's own sizes divide by, and the       \
++   * content area in device pixels; else 0 and empty. */                       \
++  FIELD(CamouWindowScale, float,                                               \
++        {.mTopOnly = true, .mCanSet = CanSet::ParentOnly})                     \
++  FIELD(CamouContentPixels, LayoutDeviceIntSize,                               \
++        {.mTopOnly = true, .mCanSet = CanSet::ParentOnly})                     \
    /* Used to propagate document's IPAddressSpace  */                           \
    FIELD(IPAddressSpace, nsILoadInfo::IPAddressSpace,                           \
          {.mCanSet = CanSet::ParentOnly})                                       \
 diff --git a/dom/base/nsGlobalWindowInner.cpp b/dom/base/nsGlobalWindowInner.cpp
-index 972580931b..723d8bfa5b 100644
+index c9d7076b98..cca7abbbab 100644
 --- a/dom/base/nsGlobalWindowInner.cpp
 +++ b/dom/base/nsGlobalWindowInner.cpp
-@@ -3882,7 +3882,19 @@ nsGlobalWindowInner::SpoofedWindowPosition(nsPIDOMWindowInner* aInner) {
+@@ -12,6 +12,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
++#include <cmath>
+ #include <cstdint>
+ #include <new>
+ #include <utility>
+@@ -3882,7 +3883,19 @@ nsGlobalWindowInner::SpoofedWindowPosition(nsPIDOMWindowInner* aInner) {
    };
    static const Maybe<int32_t> sX = read("window.screenX");
    static const Maybe<int32_t> sY = read("window.screenY");
@@ -38,7 +53,7 @@ index 972580931b..723d8bfa5b 100644
      return Nothing();
    }
    return Some(WindowPosition{sX, sY});
-@@ -3916,23 +3928,96 @@ CSSIntPoint nsGlobalWindowInner::SpoofedScreenShift(nsIGlobalObject* aGlobal) {
+@@ -3916,23 +3929,139 @@ CSSIntPoint nsGlobalWindowInner::SpoofedScreenShift(nsIGlobalObject* aGlobal) {
    // top-left inset from the window's position, not where the real window's
    // chrome put it. One shift for the whole window: an iframe's screen points
    // keep their offset inside the top page.
@@ -57,8 +72,16 @@ index 972580931b..723d8bfa5b 100644
 -    }
 +  if (const Maybe<PresentedWindow> presented =
 +          inner ? PresentWindow(inner->GetBrowsingContext()) : Nothing()) {
-+    shift += CSSIntPoint(presented->mFrame.left.value - presented->mContent.x,
-+                         presented->mFrame.top.value - presented->mContent.y);
++    // The shift is in the page's pixels, as mozInnerScreenX and an event's
++    // screenX are; the window's position and frame may not be.
++    const auto contentPx = [&](int32_t aWindowPx) {
++      return int32_t(
++          std::lround(aWindowPx * presented->mContentPerWindowPx));
++    };
++    shift = CSSIntPoint(contentPx(shift.x.value + presented->mFrame.left.value) -
++                            presented->mContent.x,
++                        contentPx(shift.y.value + presented->mFrame.top.value) -
++                            presented->mContent.y);
    }
    return shift;
  }
@@ -76,10 +99,39 @@ index 972580931b..723d8bfa5b 100644
 +  if (content.IsEmpty()) {
 +    return Nothing();
 +  }
++  // Where the display scale is not the one pages are laid out at, sizes go
++  // through device pixels, as stock's do. At 1.75 a 3840 px content area is an
++  // innerWidth of 3840 / (60/34) = 2176, and maximized, with 12 px borders, an
++  // outerWidth of 3864 / 1.75 = 2208.
++  const double scale = top->GetCamouWindowScale();
++  const LayoutDeviceIntSize pixels = top->GetCamouContentPixels();
++  const double layoutScale =
++      scale > 0.0 ? MaskConfig::LayoutScale(scale) : 0.0;
++  const auto device = [&](int32_t aWindowPx) {
++    return int32_t(std::lround(aWindowPx * scale));
++  };
++  const auto present = [&](const CSSIntMargin& aFrame,
++                           const Maybe<CSSIntPoint>& aPosition) {
++    const auto outer = [&](int32_t aContent, int32_t aPixels, int32_t aNear,
++                           int32_t aFar) {
++      return scale > 0.0
++                 ? int32_t(std::lround(
++                       (aPixels + device(aNear) + device(aFar)) / scale))
++                 : aContent + aNear + aFar;
++    };
++    return Some(PresentedWindow{
++        aFrame, aPosition, content,
++        CSSIntSize(outer(content.width, pixels.width, aFrame.left.value,
++                         aFrame.right.value),
++                   outer(content.height, pixels.height, aFrame.top.value,
++                         aFrame.bottom.value)),
++        scale > 0.0 ? scale / layoutScale : 1.0});
++  };
++
 +  // Stock Firefox has no frame in fullscreen: outer is inner, at the screen's
 +  // origin.
 +  if (top->GetCamouFullscreen()) {
-+    return Some(PresentedWindow{CSSIntMargin(), Some(CSSIntPoint(0, 0)), content});
++    return present(CSSIntMargin(), Some(CSSIntPoint(0, 0)));
 +  }
 +
 +  // The launch state, read once: the config never changes in a process.
@@ -117,15 +169,22 @@ index 972580931b..723d8bfa5b 100644
 +    const auto& avail = *sLaunch.mAvail;
 +    const int32_t availLeft = int32_t(avail[0]);
 +    const int32_t availTop = int32_t(avail[1]);
-+    const bool fills = content.width == int32_t(avail[2]) &&
-+                       content.height == int32_t(avail[3]) - toolbars;
++    // Through device pixels, a claimed size is one of the two or so it rounds
++    // from.
++    const auto isAvail = [&](int32_t aPixels, uint32_t aAvail) {
++      return std::abs(aPixels - aAvail * layoutScale) < layoutScale;
++    };
++    const bool fills =
++        scale > 0.0 ? isAvail(pixels.width, avail[2]) &&
++                          isAvail(pixels.height + device(toolbars), avail[3])
++                    : content.width == int32_t(avail[2]) &&
++                          content.height == int32_t(avail[3]) - toolbars;
 +    if (top->GetCamouMaximized() || fills) {
-+      return Some(PresentedWindow{
++      return present(
 +          CSSIntMargin(toolbars + sLaunch.mBorderTop, frame->right.value,
 +                       frame->bottom.value, frame->left.value),
 +          Some(CSSIntPoint(availLeft - frame->left.value,
-+                           availTop - sLaunch.mBorderTop)),
-+          content});
++                           availTop - sLaunch.mBorderTop)));
 +    }
 +  }
 +
@@ -138,20 +197,19 @@ index 972580931b..723d8bfa5b 100644
 +  } else if (sLaunch.mX && sLaunch.mY) {
 +    position = Some(CSSIntPoint(*sLaunch.mX, *sLaunch.mY));
 +  }
-+  return Some(PresentedWindow{
-+      CSSIntMargin(toolbars, frame->right.value, frame->bottom.value,
-+                   frame->left.value),
-+      position, content});
++  return present(CSSIntMargin(toolbars, frame->right.value,
++                              frame->bottom.value, frame->left.value),
++                 position);
 +}
 +
  /* static */
  const Maybe<CSSIntMargin>& nsGlobalWindowInner::ClaimedWindowFrame() {
    // Read once: the config never changes in a process.
 diff --git a/dom/base/nsGlobalWindowInner.h b/dom/base/nsGlobalWindowInner.h
-index 8249d31860..e7909216e8 100644
+index 385756d472..7bc6deb849 100644
 --- a/dom/base/nsGlobalWindowInner.h
 +++ b/dom/base/nsGlobalWindowInner.h
-@@ -940,6 +940,19 @@ class nsGlobalWindowInner final : public mozilla::dom::EventTarget,
+@@ -940,6 +940,24 @@ class nsGlobalWindowInner final : public mozilla::dom::EventTarget,
    // the window (window.frameLeft/Top/Right/Bottom), or Nothing() when the
    // real window's frame is reported. Main thread only.
    static const mozilla::Maybe<mozilla::CSSIntMargin>& ClaimedWindowFrame();
@@ -161,10 +219,15 @@ index 8249d31860..e7909216e8 100644
 +  // where it sits (Nothing() leaves window.screenX/Y unspoofed), and the real
 +  // content area the frame surrounds. Nothing() without a claimed frame or
 +  // before the parent has reported the content area. Main thread only.
++  // mFrame, mPosition and mOuter are in the pixels window.outerWidth and
++  // screenX are, mContent in those of innerWidth. On a display at 1.75 the two
++  // differ (BrowserParent::UpdateCamouContentRect), by mContentPerWindowPx.
 +  struct PresentedWindow {
 +    mozilla::CSSIntMargin mFrame;
 +    mozilla::Maybe<mozilla::CSSIntPoint> mPosition;
 +    mozilla::CSSIntRect mContent;
++    mozilla::CSSIntSize mOuter;
++    double mContentPerWindowPx = 1.0;
 +  };
 +  static mozilla::Maybe<PresentedWindow> PresentWindow(
 +      mozilla::dom::BrowsingContext* aContext);
@@ -172,10 +235,10 @@ index 8249d31860..e7909216e8 100644
                               mozilla::ErrorResult& aError);
    double GetDesktopToDeviceScale(mozilla::ErrorResult& aError);
 diff --git a/dom/base/nsGlobalWindowOuter.cpp b/dom/base/nsGlobalWindowOuter.cpp
-index c8d9959127..c8916d7bdc 100644
+index 5298dd1bbd..f0408b0dae 100644
 --- a/dom/base/nsGlobalWindowOuter.cpp
 +++ b/dom/base/nsGlobalWindowOuter.cpp
-@@ -3622,22 +3622,15 @@ CSSIntSize nsGlobalWindowOuter::GetOuterSize(CallerType aCallerType,
+@@ -3622,22 +3622,12 @@ CSSIntSize nsGlobalWindowOuter::GetOuterSize(CallerType aCallerType,
    // From the top context's content area, so an iframe in any process reads
    // its window's size. Stock's work stays first (timing parity; see
    // nsScreen::PixelDepth), and browser code keeps the real size.
@@ -199,18 +262,65 @@ index c8d9959127..c8916d7bdc 100644
 -      }
 +    if (const Maybe<nsGlobalWindowInner::PresentedWindow> presented =
 +            nsGlobalWindowInner::PresentWindow(GetBrowsingContext())) {
-+      const CSSIntMargin& frame = presented->mFrame;
-+      return CSSIntSize(
-+          presented->mContent.width + frame.left.value + frame.right.value,
-+          presented->mContent.height + frame.top.value + frame.bottom.value);
++      return presented->mOuter;
      }
    }
    return stock;
 diff --git a/dom/ipc/BrowserParent.cpp b/dom/ipc/BrowserParent.cpp
-index 51b9c42ae9..2abf64a4de 100644
+index 51b9c42ae9..d55a199534 100644
 --- a/dom/ipc/BrowserParent.cpp
 +++ b/dom/ipc/BrowserParent.cpp
-@@ -1220,6 +1220,10 @@ void BrowserParent::UpdateCamouContentRect() {
+@@ -68,6 +68,7 @@
+ #include "nsContentPermissionHelper.h"
+ #include "nsContentUtils.h"
+ #include "nsDebug.h"
++#include "nsDeviceContext.h"
+ #include "nsFocusManager.h"
+ #include "nsFrameLoader.h"
+ #include "nsFrameLoaderOwner.h"
+@@ -101,6 +102,7 @@
+ #  include "nsJARProtocolHandler.h"
+ #endif
+ #include <algorithm>
++#include <cmath>
+ 
+ #include "BrowserChild.h"
+ #include "ColorPickerParent.h"
+@@ -1209,17 +1211,40 @@ void BrowserParent::UpdateCamouContentRect() {
+   if (!bc || !bc->IsTop()) {
+     return;
+   }
++  // Pages are laid out at a whole number of app units per device pixel, so at
++  // 60/34 on a display at 1.75: a 3840 px content area is 2176 wide there.
++  const bool scaled = mDefaultScale.scale > 0;
++  const float windowScale = scaled ? mDefaultScale.scale : 1.0f;
++  const CSSToLayoutDeviceScale layoutScale(
++      float(AppUnitsPerCSSPixel()) /
++      float(nsDeviceContext::ComputeAppUnitsPerDevPixelForWidgetScale(
++          CSSToLayoutDeviceScale(windowScale))));
+   const CSSIntRect content(
+       RoundedToInt(LayoutDevicePoint(mClientOffset + mChromeOffset) /
+-                   mDefaultScale),
+-      RoundedToInt(mDimensions / mDefaultScale));
+-  if (bc->GetCamouContentRect() != content) {
+-    (void)bc->SetCamouContentRect(content);
++                   layoutScale),
++      RoundedToInt(mDimensions / layoutScale));
++  // The window's own sizes divide by 1.75 itself
++  // (nsGlobalWindowInner::PresentWindow). At every other step the two agree.
++  const bool differ = std::abs(layoutScale.scale - windowScale) > 0.001f;
++  const float fieldScale = differ ? windowScale : 0.0f;
++  const LayoutDeviceIntSize pixels = differ ? mDimensions : LayoutDeviceIntSize();
++  if (bc->GetCamouContentRect() != content ||
++      bc->GetCamouWindowScale() != fieldScale ||
++      bc->GetCamouContentPixels() != pixels) {
++    BrowsingContext::Transaction txn;
++    txn.SetCamouContentRect(content);
++    txn.SetCamouWindowScale(fieldScale);
++    txn.SetCamouContentPixels(pixels);
++    (void)txn.Commit(bc);
+   }
+   const bool fullscreen = mSizeMode == nsSizeMode_Fullscreen;
    if (bc->GetCamouFullscreen() != fullscreen) {
      (void)bc->SetCamouFullscreen(fullscreen);
    }
