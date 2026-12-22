@@ -11,7 +11,7 @@ const {PageTarget} = ChromeUtils.importESModule('resource://gre/modules/juggler/
 const {setTimeout, clearTimeout} = ChromeUtils.importESModule('resource://gre/modules/Timer.sys.mjs');
 const {MouseDispatch, kAckDeadlineMs} = ChromeUtils.importESModule('resource://gre/modules/juggler/input/MouseDispatch.js');
 const kMoveIntervalMs = 8; // a 125 Hz mouse
-const {logNormalDelay} = ChromeUtils.importESModule('resource://gre/modules/juggler/input/HumanDelay.js');
+const {logNormalDelay, clickHold, clickGap, kDoubleClickShare} = ChromeUtils.importESModule('resource://gre/modules/juggler/input/HumanDelay.js');
 const {cursory, humanizedMove} = ChromeUtils.importESModule('resource://gre/modules/juggler/input/CursorTrajectory.js');
 const {play} = ChromeUtils.importESModule('resource://gre/modules/juggler/input/Pacer.js');
 
@@ -58,23 +58,9 @@ const Cu = Components.utils;
 const XUL_NS = 'http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul';
 const helper = new Helper();
 
-// How long a person holds a mouse button for a click. Human press durations
-// are right-skewed (arXiv 2607.26935 centres them on 100-120 ms), so this is a
-// log-normal with a 95 ms median, sigma 0.42, never under 50 ms.
-const clickHold = () => logNormalDelay(95, 0.42, 50);
-
-// How long a person's button stays up between the clicks of a double click:
-// 110 ms median, sigma 0.32, kept within 70-180 ms, so press to press stays
-// well inside the OS double-click time with clickHold() before it.
-const clickGap = () => logNormalDelay(110, 0.32, 70, 180);
-
 // How long a person's pointer rests on a target before pressing it: 125 ms
 // median, sigma 0.5, kept within 60-240 ms. Stock's OS input reads under
 // 250 ms from arrival to press; Playwright pressed under 10 ms after the move.
-// The share of the OS's double-click time a double click's second press may come
-// after its first: inside it with room for the dispatch itself.
-const kDoubleClickShare = 0.85;
-
 const hoverDwell = () => logNormalDelay(125, 0.5, 60, 240);
 function boundingRect(quads) {
   const points = quads.flatMap(({p1, p2, p3, p4}) => [p1, p2, p3, p4]);
@@ -1324,7 +1310,7 @@ export class PageHandler {
       // released under 10 ms. A script's own longer `delay` stands
       // (driven-click-hold.py).
       if (this._buttonDownAt !== undefined)
-        wait = this._buttonDownAt + clickHold() - ChromeUtils.now();
+        wait = this._buttonDownAt + clickHold(kOsInput[this._identityOS()].clickMs) - ChromeUtils.now();
       this._buttonDownAt = undefined;
     } else if (clickCount > 1) {
       // The second press of a double click comes a person's gap after the
