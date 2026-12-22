@@ -277,11 +277,6 @@ appropriate.
   normal stays normal ([CamoucatWindow.sys.mjs](browser/additions/browser/modules/CamoucatWindow.sys.mjs),
   [ec32a56](https://github.com/coffeegrind123/camoucat-pro-free/commit/ec32a56926c83fca0922a989814dd221b221808e), guard
   [window-fits-screen.py](browser/tests/playwright/patches/window-fits-screen.py)).
-  At 175%, where Firefox divides screen and inner sizes by 60/34 and outer
-  sizes by 1.75, the window reads as recorded devices' do: 2208 wide beside a
-  2176 px screen on a 3840 px display
-  ([469e822](https://github.com/coffeegrind123/camoucat-pro-free/commit/469e82223783724ea2f60e4dc0791e3fc5dc434f), same guard).
-  ([patch](browser/patches/window-sizing-claimed-os.patch),
   [zz-window-presentation.patch](browser/patches/zz-window-presentation.patch),
   [3924094](https://github.com/coffeegrind123/camoucat-pro-free/commit/39240942ecd1e20088209001414b64a1d621d4b5), guard
   [window-sizing-claimed-os.py](browser/tests/playwright/patches/window-sizing-claimed-os.py))

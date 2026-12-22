@@ -122,36 +122,6 @@ function claimedFrame() {
   return { left, top, right, bottom };
 }
 
-// The display scale, which outer sizes divide by. Pages are laid out at the
-// ratio nearest it that is a whole number of app units, win.devicePixelRatio:
-// 60/34 at 1.75, the same number at every other step.
-function windowScale(win) {
-  const pref = parseFloat(Services.prefs.getCharPref("layout.css.devPixelsPerPx", "-1"));
-  return pref > 0 ? pref : win.devicePixelRatio;
-}
-
-// The content area, in device pixels, of a window outer CSS pixels long at a
-// display scale that is not the layout ratio. An outer size is rounded from one
-// of two device sizes or so. For a maximized window the claimed available
-// length is rounded from the same display, so of those the one that gives both
-// is taken: 1659 at 1.75 is 2903 or 2904 px, and less 24 of borders only 2880
-// is an availWidth of 1632.
-function contentDevicePixels(axis, outer, near, far, scale, ratio) {
-  const toDevice = css => Math.round(css * scale);
-  const frame = toDevice(near) + toDevice(far);
-  const nearest = toDevice(outer) - frame;
-  if (!ChromeUtils.camouGetBool("window.maximized", false)) {
-    return nearest;
-  }
-  const avail = ChromeUtils.camouGetInt("screen.avail" + axis);
-  // Vertically the toolbars are inside the available area too.
-  const borderTop = ChromeUtils.camouGetInt("window.frameBorderTop") || 0;
-  const toolbars = axis === "Height" ? toDevice(near) - toDevice(borderTop) : 0;
-  const fits = [-2, -1, 0, 1, 2].map(d => nearest + d).filter(px =>
-    Math.round((px + frame) / scale) === outer && Math.round((px + toolbars) / ratio) === avail);
-  return fits.find(px => (px + toolbars) % 8 === 0) ?? fits[0] ?? nearest;
-}
-
 function applyWindowPosition(win) {
   // Each window the browser opens is moved to the identity's position, so it
   // really is there and reports it. Where the window manager puts it elsewhere
@@ -251,13 +221,6 @@ function applyWindowSize(win) {
   const frame = claimedFrame();
   const contentWidth = innerWidth || (frame && outerWidth ? outerWidth - frame.left - frame.right : 0);
   const contentHeight = innerHeight || (frame && outerHeight ? outerHeight - frame.top - frame.bottom : 0);
-  const contentPixels = (axis, inner, outer, near, far) => {
-    const scale = windowScale(win);
-    if (inner || !frame || !outer || Math.abs(scale - win.devicePixelRatio) < 0.001) {
-      return null;
-    }
-    return contentDevicePixels(axis, outer, near, far, scale, win.devicePixelRatio);
-  };
   // The misfit is in device pixels, and the window is sized in them. At a
   // fractional scale a CSS pixel step moves the window by one device pixel or
   // two, so the content area stepped over its size (607.2 and 608.8 CSS px at
@@ -275,26 +238,19 @@ function applyWindowSize(win) {
     const client = doc.documentElement.getBoundingClientRect();
     const start = stack.getBoundingClientRect();
     const scale = win.devicePixelRatio;
-    const wantWidth = contentPixels("Width", innerWidth, outerWidth, frame?.left, frame?.right);
-    const wantHeight = contentPixels("Height", innerHeight, outerHeight, frame?.top, frame?.bottom);
     // The content area is whole device pixels; rounding it to them drops the
     // float noise in the rects (1265.59998 for 1265.6).
-    const step = d => (Math.abs(d) <= 0.5 ? 0 : Math.round(d));
-    const device = (want, now) => step(want * scale - Math.round(now * scale));
-    const outerDevice = (want, now) => step((want - now) * windowScale(win));
-    const contentNow = client.width - start.left;
-    const contentHeightNow = client.height - start.top + newTabToolbar();
+    const device = (want, now) => {
+      const d = want * scale - Math.round(now * scale);
+      return Math.abs(d) <= 0.5 ? 0 : Math.round(d);
+    };
     return [
-      wantWidth !== null
-        ? step(wantWidth - Math.round(contentNow * scale))
-        : contentWidth
-          ? device(contentWidth, contentNow)
-          : outerWidth ? outerDevice(outerWidth, win.outerWidth) : 0,
-      wantHeight !== null
-        ? step(wantHeight - Math.round(contentHeightNow * scale))
-        : contentHeight
-          ? device(contentHeight, contentHeightNow)
-          : outerHeight ? outerDevice(outerHeight, win.outerHeight) : 0,
+      contentWidth
+        ? device(contentWidth, client.width - start.left)
+        : outerWidth ? device(outerWidth, win.outerWidth) : 0,
+      contentHeight
+        ? device(contentHeight, client.height - start.top + newTabToolbar())
+        : outerHeight ? device(outerHeight, win.outerHeight) : 0,
     ];
   };
   // Hold that size through startup: mutter auto-maximizes a new window
