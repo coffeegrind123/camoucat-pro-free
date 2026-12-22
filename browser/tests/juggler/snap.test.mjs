@@ -63,3 +63,36 @@ test('at a scale of 1 the edges are the whole CSS pixels inside', () => {
     assert.ok(far.x === Math.ceil(box.left + box.width) - 1 && far.y === Math.ceil(box.top + box.height) - 1, what);
   }
 });
+
+// The part of the browser the window shows is its .browserStack's rect. With nothing clipped that is
+// the browser's own, so every point a dispatch can be clamped to is shown. Rounded to whole CSS pixels
+// the clip lost the edge rows at a fractional scale: with the top at 85.5 (60/57), row 0 was not shown,
+// so a curve's step there left the page a whole step away, 29 to 102px from the last mousemove.
+function clippedBy(box, clip, scale) {
+  const stack = {getBoundingClientRect: () => clip};
+  const browser = {getBoundingClientRect: () => box, closest: () => stack};
+  return new MouseDispatch({devicePixelRatio: scale}, box, {}, browser);
+}
+
+test('every point of an unclipped browser is shown at every scale', () => {
+  for (const scale of SCALES) {
+    for (const box of BOXES) {
+      const dispatch = clippedBy(box, box, scale);
+      for (const [x, y] of [[0, 0], [box.width - 0.01, 0], [0, box.height - 0.01], [box.width / 2, 0.4], [300, 300]])
+        assert.ok(dispatch._isShown(x, y), JSON.stringify({scale, box, x, y}));
+    }
+  }
+});
+
+test('a point in a clipped band is not shown at any scale', () => {
+  for (const scale of SCALES) {
+    for (const box of BOXES) {
+      const clip = {left: box.left, top: box.top + 20, width: box.width - 30, height: box.height - 60};
+      const dispatch = clippedBy(box, clip, scale);
+      for (const [x, y] of [[300, 0], [300, 18], [300, box.height - 1], [300, box.height - 38], [box.width - 28, 300]])
+        assert.ok(!dispatch._isShown(x, y), JSON.stringify({scale, box, x, y}));
+      for (const [x, y] of [[300, 22], [300, box.height - 42], [box.width - 32, 300]])
+        assert.ok(dispatch._isShown(x, y), JSON.stringify({scale, box, x, y}));
+    }
+  }
+});
