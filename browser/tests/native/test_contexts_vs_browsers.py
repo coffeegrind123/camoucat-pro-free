@@ -61,6 +61,12 @@ async def probe(page) -> dict:
     return out
 
 
+def common_screen():
+    from camoucat.fingerprints import Screen
+
+    return Screen(max_width=1920, max_height=1080)
+
+
 async def open_page(browser, context=None):
     """A context (inheriting, unless one is given) with one page on about:blank."""
     context = context or await browser.new_context()
@@ -106,11 +112,13 @@ async def test_injected_contexts_each_get_their_own_fingerprint(binary):
     from camoucat.async_api import AsyncCamoucat, AsyncNewContext
 
     # Contexts on another OS need the canvas covered (cross-os-canvas-is-the-rfp-placeholder).
+    # They share the launch's window, so its screen is one every OS has: a drawn
+    # 7680x2160 Windows screen holds a 4172 px window that no recorded Mac does.
     # An x86 launch: a drawn Apple Silicon one computes as ARM, and camoucore
     # refuses a Linux context on it (no recorded ARM Linux GPU), so an
     # unpinned draw failed this test whenever it drew an M-series Mac.
     async with AsyncCamoucat(executable_path=str(binary), headless=True, canvas_noise=True,
-                             cpu={"arch": "x86"}, i_know_what_im_doing=True) as browser:
+                             screen=common_screen(), cpu={"arch": "x86"}, i_know_what_im_doing=True) as browser:
         ctx_a = await AsyncNewContext(browser, os="macos")
         ctx_b = await AsyncNewContext(browser, os="linux")
         _, page_a = await open_page(browser, ctx_a)
@@ -136,8 +144,10 @@ async def test_an_injected_context_does_not_leak_into_a_plain_one(binary):
     from camoucat.async_api import AsyncCamoucat, AsyncNewContext
 
     # Contexts on another OS need the canvas covered (cross-os-canvas-is-the-rfp-placeholder).
+    # They share the launch's window, so its screen is one every OS has: a drawn
+    # 7680x2160 Windows screen holds a 4172 px window that no recorded Mac does.
     async with AsyncCamoucat(executable_path=str(binary), headless=True, canvas_noise=True,
-                             i_know_what_im_doing=True) as browser:
+                             screen=common_screen(), i_know_what_im_doing=True) as browser:
         plain_ctx, plain_page = await open_page(browser)
         before = await probe(plain_page)
 
