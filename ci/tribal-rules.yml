@@ -337,6 +337,68 @@ rules:
       stage drops it, and a seed for another uBO version is refused.
 
   # -------------------------------------------------------------------------
+  # Identity
+  # -------------------------------------------------------------------------
+
+  - id: identity-values-are-drawn-not-the-hosts
+    title: A value a page reads about the machine is the drawn identity's, unless a page can measure the host's
+    check: manual   # the launcher's tests in coffeegrind123/camoucore
+    evidence:
+      - "CamouBrowser/camoucore#110: 30 of 30 macOS launches on a Mac Studio reported devicePixelRatio 1 beside MacBook screens recorded only at 2"
+    rationale: >-
+      The identity is drawn whole from recorded real devices so that it is
+      one machine that exists and is not this one. A value taken from the
+      host instead is the same on every identity launched there, which links
+      them, and on an uncommon host (a workstation, a server) it can be a
+      value no real device of the claimed kind reports. Where the host can be
+      measured through a side channel (parallelism, rendering), the report
+      and the measurement must agree: the browser is made to behave as the
+      draw says (the claimed CPU's math, covered canvas, pinning when asked
+      for), or the host's value is reported. The core count of an unpinned
+      launch (identity-cores-match-what-a-page-measures) and the pixels only
+      the host's GPU can draw (cross-os-canvas-is-the-rfp-placeholder) are
+      the exceptions.
+
+  - id: identity-cores-match-what-a-page-measures
+    title: navigator.hardwareConcurrency is the host's count, or the drawn one when the browser is pinned to it
+    check: manual   # camoucore test_fingerprint_fixes.py, test_cpu_pin_failure.py
+    evidence:
+      - "daijro/camoucat#779 made the host's snapped count the value whenever the browser was not pinned, and turned pinning off by default (2026-09-17)"
+      - "CamouBrowser/camoucore#110, #111 went back to the drawn count, pinned by default: an M5 Ultra Mac Studio had reported 32 on every identity; BrowserForge's macOS Firefox counts are 8 (44%), 10 (33%), 12, 14, 4, 18, 16, 11. This fork did not take that (coffeegrind123/camoucore 793ff25, 2026-12-22)"
+      - "Upstream reports (2026-12-21, not reproduced here) that a page can count the cores that run at once in under a second, by timing gaps in worker threads' clocks: 36 of 36 on the M5 Ultra and 10 of 10 on an M4 Mac mini, efficiency cores included"
+    rationale: >-
+      A page that times parallel workers measures the cores the browser can
+      run on, so the count it is told has to be that one. Unpinned, that is
+      the host's, snapped down into the counts real machines ship with.
+      pin_cpu_cores=True keeps the drawn count, capped by the host's cores,
+      and pins the browser to it where the OS can pin (Linux, Windows). It is
+      opt-in because pinning costs the browser the host's other cores and
+      serializes launches. macOS cannot pin, so a drawn count there would be
+      measured as another. The residuals: identities launched on one host
+      share its count, and a host whose own count is not in that table reports
+      another than a page measures.
+
+  - id: identity-dpr-is-drawn
+    title: window.devicePixelRatio is the drawn display's scale where the page can render at it
+    check: manual   # camoucore test_launch_geometry.py
+    evidence:
+      - "CamouBrowser/camoucore#110: the drawn ratio was mapped only when it looked like a browser zoom, so a MacBook's 1512x982 showed the host's 1 headless and on a 1x monitor"
+      - "BrowserForge macOS Firefox: 1512x982, 1728x1117 and 1470x956 are recorded at 2 only; external monitors (2560x1440, 3440x1440) at 1"
+      - "coffeegrind123/camoucore 0bd4bf0: the cases where the drawn scale gives way"
+    rationale: >-
+      The scale belongs to the drawn screen: a Retina panel's CSS size at 1
+      is a display that does not exist. The launcher sets the drawn ratio and
+      layout.css.devPixelsPerPx to it, so devicePixelRatio and
+      matchMedia('(resolution)') agree, whatever this host's own scale. A
+      ratio no display offers is a zoom folded into the recording, and is
+      repaired to the display's scale with the geometry rescaled. It gives
+      way where it cannot be shown: a caller's layout.css.devPixelsPerPx is
+      what the page renders at, so it wins; a headful launch on a Linux
+      monitor without the pixels for the drawn display draws one at 100%;
+      and headful on Windows and macOS keeps the host's scale, which the
+      launcher does not know.
+
+  # -------------------------------------------------------------------------
   # Measurement
   # -------------------------------------------------------------------------
 
