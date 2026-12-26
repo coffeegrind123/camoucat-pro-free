@@ -8,12 +8,12 @@ redirect here.
 
 This fork follows upstream `main` and pins Firefox `159.0.1` / Camoufox `beta.35`
 in [`browser/upstream.sh`](browser/upstream.sh). The current release is
-[`v159.0.1-beta.35-cg.24`](https://github.com/coffeegrind123/camoucat-pro-free/releases/tag/v159.0.1-beta.35-cg.24),
-built from [6f5881d](https://github.com/coffeegrind123/camoucat-pro-free/commit/6f5881da0d90d28e0c7b62e480a95cf51a342425),
-which includes upstream a1a70a191; `cg.23` stays published as the rollback.
-**Install `cg.24`'s launcher from [5f67721](https://github.com/coffeegrind123/camoucat-pro-free/commit/5f6772166f48c4a0ff63a3ea8d7128e57c697754), not
-from its tag.** With the tag's launcher a Windows identity draws buttons, inputs
-and selects in the wrong font, which a page can measure.
+[`v159.0.1-beta.35-cg.25`](https://github.com/coffeegrind123/camoucat-pro-free/releases/tag/v159.0.1-beta.35-cg.25),
+built from [e6ef481](https://github.com/coffeegrind123/camoucat-pro-free/commit/e6ef4818e7679a084100cffc8be091ad9d38f710),
+which includes upstream edc1465ad; `cg.24` stays published as the rollback, with
+its launcher from [5f67721](https://github.com/coffeegrind123/camoucat-pro-free/commit/5f6772166f48c4a0ff63a3ea8d7128e57c697754)
+rather than from its tag, whose launcher draws a Windows identity's form
+controls in the wrong font.
 Fixes are offered upstream when
 appropriate.
 
@@ -737,7 +737,7 @@ the rename, for wrappers up to `cg.22`). A stamped pin names its
 fork tag. The source is also available explicitly:
 
 ```bash
-camoucat fetch camoucatprofree/159.0.1-beta.35-cg.24
+camoucat fetch camoucatprofree/159.0.1-beta.35-cg.25
 ```
 
 The release zip can still be installed manually and passed through
