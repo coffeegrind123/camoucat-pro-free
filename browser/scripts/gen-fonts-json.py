@@ -108,6 +108,7 @@ ALIASES = {
         'Nirmala UI Semilight': 'Nirmala UI',
         'Script': 'Segoe Script',
         'Franklin Gothic': 'Franklin Gothic Medium',
+        'MS Shell Dlg 2': 'Tahoma',
     },
     # macOS registers each weight of these TTCs as its own family, which
     # fontconfig and fc-scan do not, so they are listed here;
@@ -238,13 +239,18 @@ def browserforge_lists(os_key):
 # Families that render no text.
 TEXTLESS = {'Twemoji Mozilla'}
 
+# Names every device of the OS resolves that BrowserForge's font probe never asks for, so no recorded
+# list holds them. "MS Shell Dlg 2" is the computed font of every Windows button, input and select:
+# without it in the list the browser draws them in the default font, at the wrong size.
+UNPROBED = {'win': ['MS Shell Dlg 2'], 'mac': [], 'lin': []}
 
-def drawable_lists(lists, reportable):
-    """The lists every family of which this OS's bundle renders, their probabilities renormalised:
-    what the launcher draws a non-native identity's fonts from (font-lists.json)."""
+
+def drawable_lists(lists, reportable, unprobed=()):
+    """The lists every family of which this OS's bundle renders, their probabilities renormalised,
+    each with the `unprobed` names: what the launcher draws a non-native identity's fonts from (font-lists.json)."""
     # A list whose only family is the browser's own emoji font leaves a page no
     # text face, so it is not drawn either.
-    keep = [(sorted(fonts), p) for fonts, p in lists
+    keep = [(sorted({*fonts, *unprobed}), p) for fonts, p in lists
             if set(fonts) <= reportable and set(fonts) - TEXTLESS]
     total = sum(p for _, p in keep)
     keep.sort(key=lambda lp: (-lp[1], lp[0]))
@@ -302,7 +308,7 @@ def main():
                 sys.exit(f'{os_key}: REPORTABLE_EXTRA {name} is not renderable')
             reportable.add(name)
         unbundled = sorted(name for name in wanted if name.lower() not in renderable)
-        font_lists[os_key] = drawable_lists(lists, reportable)
+        font_lists[os_key] = drawable_lists(lists, reportable, UNPROBED[os_key])
         print(f'{os_key}: {len(font_lists[os_key])} of {len(lists)} real Firefox font lists render, '
               f'{sum(p for fonts, p in lists if set(fonts) <= reportable):.1%} of them by probability',
               file=sys.stderr)
