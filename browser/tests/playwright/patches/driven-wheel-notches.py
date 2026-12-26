@@ -49,12 +49,16 @@ RECORD = """() => {
 # stock 158.0.1, GTK/X11, one notch
 NOTCH = [["wheel", 1, 0, 6, -120], ["DOMMouseScroll", 3], ["MozMousePixelScroll", 60]]
 NOTCH_PX = 120
+# NOTCH's line is 20 CSS px at a devicePixelRatio of 1. A line is a whole number
+# of device pixels, so at a drawn ratio it is another length (found by
+# lang315/camoufox 7c62064a, #841).
+AT_RATIO_1 = {"config": {"window.devicePixelRatio": 1}, "i_know_what_im_doing": True}
 
 
-def probe(binary, os, turns):
+def probe(binary, os, turns, **launch):
     from camoucat.sync_api import Camoucat
 
-    with Camoucat(executable_path=str(binary), headless=False, os=os, window=(1280, 900)) as browser:
+    with Camoucat(executable_path=str(binary), headless=False, os=os, window=(1280, 900), **launch) as browser:
         page = browser.new_page()
         page.set_content(PAGE)
         page.mouse.move(190, 140)
@@ -122,7 +126,7 @@ def mac_failures(got):
 def main() -> int:
     with hidden_display("1920x1080"):
         binary = resolve_binary()
-        got = probe(binary, "linux", (("one", 100), ("three", 300)))
+        got = probe(binary, "linux", (("one", 100), ("three", 300)), **AT_RATIO_1)
         mac = probe(binary, "macos", (("slow", 16), ("turn", 100), ("long", 1000)))
         wheel_finished_first, contended = asyncio.run(contended_wheel(binary))
     failures = mac_failures(mac)

@@ -266,6 +266,15 @@ appropriate.
   Ported from introvert's
   [d44921e](https://github.com/introvert/camoufox/commit/d44921e7e8103486aa8ef1232edee1ce5089d3e9).
   ([ae1f515](https://github.com/coffeegrind123/camoucat-pro-free/commit/ae1f51504418287b2f8dbedc4650073f72e48207))
+- **A maximized headless Linux window keeps its recorded height.** A window as
+  wide as its screen opens maximized, and headless it filled the whole
+  available area: a page read `outerHeight` 1080 where the identity recorded
+  1043 and the same launch headed says 1043. 188 of 600 drawn Linux identities
+  are recorded shorter than their screen, as under a panel. Upstream fills the
+  screen. Ported from lang315's
+  [05f46eb53](https://github.com/lang315/camoufox/commit/05f46eb531c0661dab86f77c3dfb8187d812b61e).
+  ([567eb0a89](https://github.com/coffeegrind123/camoucat-pro-free/commit/567eb0a892a4af5af6127ba4d5776e144e7777d7), guard
+  [gnome-window-frame-headless.py](browser/tests/playwright/patches/gnome-window-frame-headless.py))
 - **A Windows or macOS identity's window frame measures as stock's.** A page
   can measure the frame around its content area (`outerWidth - innerWidth`,
   `mozInnerScreenX - screenX`), and it came from the host: GTK's 86x192 under
@@ -410,6 +419,12 @@ appropriate.
   with ANGLE's message, naming the varying ANGLE's sort names.
   ([1e15a7656](https://github.com/coffeegrind123/camoucat-pro-free/commit/1e15a7656c539212db47fee330136f35994405ab), [cedc1ab49](https://github.com/coffeegrind123/camoucat-pro-free/commit/cedc1ab4931ef63fb0929987d01cc5e7dc0f7236), guard
   [webgl-links-as-angle.py](browser/tests/playwright/patches/webgl-links-as-angle.py))
+- **The bundled llvmpipe loads beside OpenGL's development files.** `libxul`
+  opens `libEGL.so` before `libEGL.so.1`, and the bundle held only the second.
+  On a host with `libegl-dev` the host's library loaded with the bundle's
+  driver, and the browser crashed on its first WebGL context. The bundle now
+  has both names. ([cd4c01501](https://github.com/coffeegrind123/camoucat-pro-free/commit/cd4c01501c6d69dac32607fec596543159a17aba), guard
+  [webgl-bundled-mesa-first.py](browser/tests/playwright/patches/webgl-bundled-mesa-first.py))
 - **WebGL captures as much transform feedback as the claimed device.** Mesa's
   llvmpipe takes 64 interleaved components; recorded Windows devices capture
   120 and Linux ones up to 128, so on a host rendering WebGL in software their

@@ -65,7 +65,7 @@ be listed there.
 | `webgl-spoofing.patch` | `webGl:*`, `webGl2:*` (per context: `setWebGLConfig` replaces the tables with the context GPU's) |
 | `webgpu-limits-spoofing.patch` | `webGpu:limits` |
 | `webrtc-ip-spoofing.patch` | `webrtc:ipv4`, `webrtc:ipv6`, `navigator.platform` |
-| `window-frame-headless.patch` | `navigator.platform` (through `GetSpoofedOS()`), `window.devicePixelRatio` |
+| `window-frame-headless.patch` | `navigator.platform` (through `GetSpoofedOS()`), `window.devicePixelRatio`, `window.outerWidth`, `window.outerHeight`, `window.innerWidth`, `window.innerHeight` |
 | `window-screen-origin.patch` | `window.screenX`, `window.screenY` (`window.screenX/Y`, `mozInnerScreenX/Y` and mouse and touch event `screenX/Y` read the identity's position where the window manager left the window elsewhere; zero shift for a popup a page opened, which reports where it is; CamoucatWindow.sys.mjs moves the real window there first) |
 | `window-sizing-claimed-os.patch` | `window.frameLeft`, `window.frameTop`, `window.frameRight`, `window.frameBottom` (a page's `outerWidth/outerHeight` and screen points measure the content area inside that frame; none in fullscreen) |
 | `windows-keyboard.patch` | `input:windowsKeyboard` (launch-wide: the shortcut tables and GTK's key handling are process-level) |

@@ -95,6 +95,7 @@ rules:
     evidence:
       - "issue #597 / commit 8f9ff07"
       - "2026-10-12, Ubuntu's setuid Xorg.wrap: `Xorg -displayfd N -config <name> ...` run unprivileged wrote its display number (:6, past live and stale sockets) down the pipe once the server was up"
+      - "2026-12-26, /tmp/.X11-unix mounted read-only as WSLg does: `Xvfb -displayfd` exits 1 on every number, and starts with an explicit number and -nolisten unix"
     rationale: >-
       The old userspace lock-file scan plus random-jitter retry raced: many
       camoucat processes starting at once all saw the same free display numbers
@@ -102,7 +103,10 @@ rules:
       bind the first free socket itself -- kernel-mediated, no userspace race --
       then writes the number back down an inherited pipe. The GPU display's
       Xorg takes it through the setuid wrapper too, so it does not use the
-      random display number and lock-file wait it was ported from.
+      random display number and lock-file wait it was ported from. Where the
+      socket folder is read-only, Xvfb gets a number to try from the launcher;
+      its bind of that number's abstract socket still decides, and the launcher
+      moves on to the next one when it fails.
     expect:
       module: camoucore.virtdisplay
       xvfb_args_contain: "-displayfd"

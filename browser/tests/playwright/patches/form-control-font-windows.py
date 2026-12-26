@@ -31,7 +31,9 @@ PROBE = """() => {
     span.textContent = 'Button';
     span.style.fontFamily = family;
     span.style.fontSize = fontSize;
-    return span.getBoundingClientRect().width;
+    // In app units: a rect's width is right minus left, and where the span
+    // starts on the line changes that difference's last float digit.
+    return Math.round(span.getBoundingClientRect().width * 60);
   };
   return {family: fontFamily, control: width(fontFamily), tahoma: width('Tahoma'), sans: width('sans-serif')};
 }"""
