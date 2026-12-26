@@ -101,7 +101,6 @@ REGRESSION_LABEL = "regression"
 BROWSER_SOURCE_NAMES = {
     "daijro/camoucat": "Official",
     "daijro/camoufox": "Official",
-    "camoufox/camoufox": "Official",
     "coffeegrind123/camoucat-pro-free": "CamoucatProFree",
     "coffeegrind123/camoufox-free": "CamoucatProFree",
     "coryking/camoufox": "CoryKing",
