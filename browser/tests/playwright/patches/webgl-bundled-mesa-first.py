@@ -23,6 +23,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import launch_kwargs, resolve_binary  # noqa: E402
 
+# A host may have no libGL or libGLESv2 (CI's runners lack the second). Without
+# its libEGL the check would prove nothing.
 SONAMES = ("libEGL.so.1", "libGL.so.1", "libGLESv2.so.2")
 JS = """() => {
   const gl = document.createElement('canvas').getContext('webgl2');
@@ -36,13 +38,13 @@ JS = """() => {
 
 
 def host_library(soname: str) -> str:
-    """The host's own library, where the dynamic loader finds it."""
+    """The host's own library, where the dynamic loader finds it, or ""."""
     cache = subprocess.run(["ldconfig", "-p"], capture_output=True, text=True, check=True).stdout
     for line in cache.splitlines():
         name, _, path = line.strip().partition(" => ")
         if name.startswith(f"{soname} ") and "x86-64" in name:
             return path
-    raise SystemExit(f"this host has no {soname}: the check would prove nothing")
+    return ""
 
 
 def egl_loaded(build: Path) -> list:
@@ -67,7 +69,12 @@ def main() -> int:
     build = resolve_binary().parent
     with tempfile.TemporaryDirectory() as folder:
         for soname in SONAMES:
-            Path(folder, soname.rpartition(".")[0]).symlink_to(host_library(soname))
+            library = host_library(soname)
+            if library:
+                Path(folder, soname.rpartition(".")[0]).symlink_to(library)
+        if not Path(folder, "libEGL.so").exists():
+            print("FAIL: this host has no libEGL to load instead of the build's")
+            return 1
         env = {**os.environ, "LD_LIBRARY_PATH": folder}
         with Camoucat(**launch_kwargs(os="linux", env=env)) as browser:
             pixel = browser.new_page().evaluate(JS)
