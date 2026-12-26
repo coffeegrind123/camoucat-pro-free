@@ -82,9 +82,24 @@ def already_extracted(spec):
     try:
         with open(STAMP, encoding='utf-8') as fh:
             return fh.read().strip() == spec['sha256'] and os.path.exists(
-                os.path.join(TARGET, 'lib', 'libEGL.so.1'))
+                os.path.join(TARGET, 'lib', 'libEGL.so'))
     except OSError:
         return False
+
+
+def add_development_names():
+    """Give each libX.so.N its libX.so too.
+
+    libxul opens libEGL.so before libEGL.so.1. Without that name here, a host with
+    libegl-dev supplies its own libEGL, whose Mesa then loads this bundle's driver
+    through LIBGL_DRIVERS_PATH and crashes the browser on its first WebGL context.
+    Copies, not symlinks: the browser is packaged as a zip.
+    """
+    lib = os.path.join(TARGET, 'lib')
+    for name in os.listdir(lib):
+        stem, _, version = name.rpartition('.so.')
+        if stem and version.isdigit():
+            shutil.copy2(os.path.join(lib, name), os.path.join(lib, stem + '.so'))
 
 
 def extract(spec, path):
@@ -104,6 +119,7 @@ def extract(spec, path):
             tf.extractall(BUNDLE_DIR, filter='fully_trusted')
         except TypeError:  # Python without extraction filters
             tf.extractall(BUNDLE_DIR)
+    add_development_names()
     # Written last: a crash mid-extract leaves no stamp, so the tree is redone.
     with open(STAMP, 'w', encoding='utf-8') as fh:
         fh.write(spec['sha256'] + '\n')
