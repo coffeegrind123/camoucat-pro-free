@@ -84,6 +84,7 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "webgl-live-state",
         "webgl-renderer-pair",
         "webgl-spoofed-limit-cost",
+        "webgl-bundled-mesa-first",
         "webgl-transform-feedback-capacity",
         "webgl-viewport-point-limits",
         "webauthn-client-capabilities",
