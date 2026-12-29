@@ -26,6 +26,9 @@ const StorageStream = CC('@mozilla.org/storagestream;1', 'nsIStorageStream', 'in
 
 // Cap response storage with 100Mb per tracked tab.
 const MAX_RESPONSE_STORAGE_SIZE = 100 * 1024 * 1024;
+// What an entry takes besides its body, as measured. Without it a page that
+// polls for empty responses (a tracker's pings) never reaches the cap.
+const RESPONSE_ENTRY_SIZE = 250;
 
 const PROXY_CREDENTIALS_ENV = 'CAMOU_PROXY_CREDENTIALS';
 
@@ -95,7 +98,10 @@ function socksProxyCredentials(proxy) {
   return proxyCredentialsFromEnv.get(`${proxy.host}:${proxy.port}`.toLowerCase()) || null;
 }
 
-function proxyInfo(protocolProxyService, proxy) {
+function proxyInfo(protocolProxyService, proxy, givenAddresses) {
+  // Camoucat: the DoH request itself, and a context's own proxy (whose names
+  // the launch proxy's DoH must not see), are resolved at the exit.
+  const resolvesHost = givenAddresses ? 0 : Ci.nsIProxyInfo.TRANSPARENT_PROXY_RESOLVES_HOST;
   const credentials = socksProxyCredentials(proxy);
   if (credentials) {
     return protocolProxyService.newProxyInfoWithAuth(
@@ -106,7 +112,7 @@ function proxyInfo(protocolProxyService, proxy) {
         credentials.password,
         '', /* aProxyAuthorizationHeader */
         '', /* aConnectionIsolationKey */
-        Ci.nsIProxyInfo.TRANSPARENT_PROXY_RESOLVES_HOST, /* aFlags */
+        resolvesHost, /* aFlags */
         UINT32_MAX, /* aFailoverTimeout */
         null, /* failover proxy */
     );
@@ -117,7 +123,7 @@ function proxyInfo(protocolProxyService, proxy) {
       proxy.port,
       '', /* aProxyAuthorizationHeader */
       '', /* aConnectionIsolationKey */
-      Ci.nsIProxyInfo.TRANSPARENT_PROXY_RESOLVES_HOST, /* aFlags */
+      resolvesHost, /* aFlags */
       UINT32_MAX, /* aFailoverTimeout */
       null, /* failover proxy */
   );
@@ -301,10 +307,19 @@ class NetworkRequest {
     // necko adds in OnBeforeConnect. Resuming an intercepted request rebuilds the channel and
     // loses this order, so it is put back from here.
     this._originalHeaderOrder = requestHeaders(httpChannel).map(header => header.name.toLowerCase());
-    if (this._overriddenHeadersForRedirect)
-      overrideRequestHeaders(httpChannel, this._overriddenHeadersForRedirect, this._originalHeaderOrder);
-    else if (this._pageNetwork)
-      appendExtraHTTPHeaders(httpChannel, this._pageNetwork.combinedExtraHTTPHeaders());
+    let clientHeaders = this._overriddenHeadersForRedirect;
+    if (clientHeaders) {
+      overrideRequestHeaders(httpChannel, clientHeaders, this._originalHeaderOrder);
+    } else {
+      if (this._pageNetwork)
+        clientHeaders = this._pageNetwork.combinedExtraHTTPHeaders();
+      else if (browsingContext)
+        // Camoucat: a page's last beacon can come once the page is gone.
+        clientHeaders = this._networkObserver._targetRegistry.extraHTTPHeadersForContainer(loadInfo.originAttributes.userContextId);
+      appendExtraHTTPHeaders(httpChannel, clientHeaders);
+    }
+    // The client's own Proxy-Authorization, if it set one. Any other value is necko's.
+    this._clientProxyAuthorization = proxyAuthorization(clientHeaders);
 
     this._responseBodyChunks = [];
 
@@ -371,7 +386,7 @@ class NetworkRequest {
   }
 
   // Instrumentation called by NetworkObserver.
-  _onInternalRedirect(newChannel) {
+  _onInternalRedirect(newChannel, flags) {
     // Intercepted requests produce "internal redirects" - this is both for our own
     // interception and service workers.
     // An internal redirect does not necessarily have the same channelId,
@@ -380,6 +395,12 @@ class NetworkRequest {
     this._networkObserver._channelToRequest.delete(this.httpChannel);
     this.httpChannel = newChannel;
     this._networkObserver._channelToRequest.set(this.httpChannel, this);
+    // Camoucat: Necko sets this for the new channel in BeginConnect; an auth retry already
+    // carries its answer.
+    if (!(flags & Ci.nsIChannelEventSink.REDIRECT_AUTH_RETRY)) {
+      const clientValue = this._expectingResumedRequest?.headers ? '' : this._clientProxyAuthorization || '';
+      newChannel.setRequestHeader('Proxy-Authorization', clientValue, false /* merge */);
+    }
   }
 
   // Instrumentation called by NetworkObserver.
@@ -394,6 +415,7 @@ class NetworkRequest {
 
     const extraHTTPHeaders = this._pageNetwork ? this._pageNetwork.combinedExtraHTTPHeaders() : [];
     if (headers) {
+      this._clientProxyAuthorization = proxyAuthorization(headers);
       overrideRequestHeaders(this.httpChannel, headers, this._originalHeaderOrder);
     } else {
       appendExtraHTTPHeaders(this.httpChannel, extraHTTPHeaders);
@@ -452,7 +474,11 @@ class NetworkRequest {
       // no page owns (the push connection a context's proxy carries) can
       // authenticate too.
       const proxy = this._networkObserver._targetRegistry.getProxyInfo(aChannel);
-      credentials = proxy ? {username: proxy.username, password: proxy.password} : null;
+      // The one that asks can be the proxy its context had when the request
+      // began. The new one's password is not for it.
+      const asking = aChannel.QueryInterface(Ci.nsIProxiedChannel).proxyInfo;
+      credentials = proxy && asking && proxy.host === asking.host && proxy.port === asking.port ?
+          {username: proxy.username, password: proxy.password} : null;
     } else {
       const pageNetwork = this._pageNetwork;
       if (!pageNetwork)
@@ -691,7 +717,9 @@ class NetworkRequest {
       requestId: this.requestId,
       redirectedFrom: this.redirectedFromId,
       postData: readRequestPostData(this.httpChannel),
-      headers: requestHeaders(this.httpChannel),
+      // Report the page's request: hop-by-hop proxy headers are necko's.
+      headers: requestHeaders(this.httpChannel).filter(({ name, value }) =>
+          name.toLowerCase() !== 'proxy-authorization' || value === this._clientProxyAuthorization),
       method: this.httpChannel.requestMethod,
       navigationId: this.navigationId,
       cause: causeTypeToString(causeType),
@@ -838,7 +866,9 @@ export class NetworkObserver {
         let result;
         try {
           const proxy = this._targetRegistry.getProxyInfo(channel);
-          result = proxy ? proxyInfo(protocolProxyService, proxy) : defaultProxyInfo;
+          const givenAddresses = this._targetRegistry.carriesDoH(proxy) &&
+              !channel.QueryInterface(Ci.nsIHttpChannelInternal).isTRRServiceChannel;
+          result = proxy ? proxyInfo(protocolProxyService, proxy, givenAddresses) : defaultProxyInfo;
         } catch (e) {
           dump(`WARNING: proxy setup failed; refusing a direct connection: ${e}\n`);
           result = this._failClosedProxyInfo;
@@ -889,7 +919,7 @@ export class NetworkObserver {
     const request = this._channelToRequest.get(oldHttpChannel);
     if (flags & Ci.nsIChannelEventSink.REDIRECT_INTERNAL) {
       if (request)
-        request._onInternalRedirect(newHttpChannel);
+        request._onInternalRedirect(newHttpChannel, flags);
     } else if (flags & Ci.nsIChannelEventSink.REDIRECT_STS_UPGRADE) {
       if (request) {
         // This is an internal HSTS upgrade. The original http request is canceled, and a new
@@ -1018,6 +1048,10 @@ function requestHeaders(httpChannel) {
   return headers;
 }
 
+function proxyAuthorization(headers) {
+  return headers?.findLast(({ name }) => name.toLowerCase() === 'proxy-authorization')?.value.trim();
+}
+
 function clearRequestHeaders(httpChannel) {
   for (const header of requestHeaders(httpChannel)) {
     // We cannot remove the "host" header.
@@ -1050,9 +1084,10 @@ function overrideRequestHeaders(httpChannel, headers, originalOrder) {
     if (wanted.has(name)) {
       merged.push(wanted.get(name));
       wanted.delete(name);
-    } else if (name === 'cookie') {
+    } else if (name === 'cookie' || name === 'proxy-authorization') {
       // Keep the "cookie" header. If there is an override, it will be set anyway.
       // Otherwise, we may delete a cookie that was set for a redirect.
+      // Necko's "proxy-authorization" stays too: without it the proxy answers 407 first.
       merged.push(header);
     }
   }
@@ -1150,15 +1185,14 @@ class ResponseStorage {
     this._totalSize = 0;
     this._maxResponseSize = maxResponseSize;
     this._maxTotalSize = maxTotalSize;
+    // requestId => response, oldest first.
     this._responses = new Map();
+    this._hasEvicted = false;
   }
 
   addResponseBody(request, body) {
     if (body.length > this._maxResponseSize) {
-      this._responses.set(request.requestId, {
-        evicted: true,
-        body: '',
-      });
+      this._store(request.requestId, {evicted: true, body: ''});
       return;
     }
     let encodings = [];
@@ -1175,30 +1209,38 @@ class ResponseStorage {
         return normalized && normalized !== 'identity' && normalized !== 'x-identity';
       });
     }
-    this._responses.set(request.requestId, {body, encodings});
-    this._totalSize += body.length;
-    if (this._totalSize > this._maxTotalSize) {
-      for (let [requestId, response] of this._responses) {
-        this._totalSize -= response.body.length;
-        response.body = '';
-        response.evicted = true;
-        if (this._totalSize < this._maxTotalSize)
-          break;
-      }
+    this._store(request.requestId, {body, encodings});
+  }
+
+  _store(requestId, response) {
+    this._drop(requestId);
+    this._responses.set(requestId, response);
+    this._totalSize += response.body.length + RESPONSE_ENTRY_SIZE;
+    while (this._totalSize > this._maxTotalSize) {
+      this._drop(this._responses.keys().next().value);
+      this._hasEvicted = true;
     }
+  }
+
+  _drop(requestId) {
+    const response = this._responses.get(requestId);
+    if (!response)
+      return;
+    this._responses.delete(requestId);
+    this._totalSize -= response.body.length + RESPONSE_ENTRY_SIZE;
   }
 
   shareResponse(requestId, otherRequestId) {
     const response = this._responses.get(requestId);
     if (response)
-      this._responses.set(otherRequestId, response);
+      this._store(otherRequestId, response);
   }
 
   getBase64EncodedResponse(requestId) {
     const response = this._responses.get(requestId);
-    if (!response)
+    if (!response && !this._hasEvicted)
       throw new Error(`Request "${requestId}" is not found`);
-    if (response.evicted)
+    if (!response || response.evicted)
       return {base64body: '', evicted: true};
     let result = response.body;
     if (response.encodings && response.encodings.length) {

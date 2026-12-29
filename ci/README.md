@@ -230,7 +230,12 @@ world, so anything the page itself does never reaches it. In the sync API no
 timeout can stop such a hang cleanly. Those modules are listed in
 `ISOLATION_HANGS` in `ci/run_playwright.py` and run directly in the main world,
 counted as fallbacks. The `route_web_socket` gap is real for users too:
-[#775](https://github.com/daijro/camoucat/issues/775).
+[#775](https://github.com/daijro/camoucat/issues/775). Interim: under isolation
+`route_web_socket()` now raises a clear protocol error instead of silently
+doing nothing (guard `route-web-socket-isolated`); the upstream tests above
+still belong in `ISOLATION_HANGS`, because they assert working routing and so
+still need the main world to pass. Full isolation-compatible interception
+remains future work under [#775](https://github.com/daijro/camoucat/issues/775).
 
 ### The skiplist
 
@@ -370,6 +375,42 @@ so a fresh profile's uBO starts warm. The test pipeline resolves its own pin onc
 per run, stages it into both built and restored browsers and seeds each
 (`browser/scripts/seed-ubo.sh`).
 
+### Signing
+
+`sign-windows` signs with [Azure Artifact
+Signing](https://learn.microsoft.com/azure/artifact-signing/). The certificate
+names the publisher whose identity Microsoft validated. It lives three days, so
+every signature is timestamped. Windows checks the signature when it runs a
+file; no page can see it. While the
+`ARTIFACT_SIGNING_ACCOUNT` variable is unset the job is skipped and the packages
+are published unsigned; once it is set, a failure to sign stops the release. One-time setup:
+
+1. In a pay-as-you-go Azure subscription, create an Artifact Signing account
+   and pass its organization identity validation.
+2. Create a **Public Trust** certificate profile on the validated identity.
+3. Register an app in Microsoft Entra ID. Give it a federated credential for
+   GitHub Actions with the subject `repo:daijro/camoucat:environment:release-signing`,
+   and the **Artifact Signing Certificate Profile Signer** role on the
+   certificate profile.
+4. In the repository, create the `release-signing` environment and limit its
+   deployment branches to `main`. Without that limit, a workflow on any branch
+   could sign its own files as the publisher.
+5. Set these repository variables, `ARTIFACT_SIGNING_ACCOUNT` last. They are
+   identifiers, not secrets:
+
+   | Variable | Value |
+   |---|---|
+   | `AZURE_CLIENT_ID` | The app registration's application (client) ID |
+   | `AZURE_TENANT_ID` | The Entra tenant ID |
+   | `AZURE_SUBSCRIPTION_ID` | The subscription holding the signing account |
+   | `ARTIFACT_SIGNING_ENDPOINT` | The account's region endpoint, such as `https://eus.codesigning.azure.net/` |
+   | `ARTIFACT_SIGNING_ACCOUNT` | The signing account's name |
+   | `ARTIFACT_SIGNING_PROFILE` | The certificate profile's name |
+
+`python3 -m ci.release pe-extract --zip <package> --dir <dir>` and `pe-replace`
+with the same arguments take the files out of a
+package and put the signed ones back, keeping every entry's Unix mode.
+
 ### The camoufox packages
 
 Camoucat was called Camoufox. [`packages/camoufox/`](../packages/camoufox) holds the PyPI and npm
@@ -425,6 +466,7 @@ check another release.
 | `<venv>/bin/python ci/check_wrapper.py [--launcher camoufox] [--npm-dir DIR]` | | An installed wrapper is camoucore's launcher (run outside the checkout); `--launcher camoufox` for the wrapper under its old name |
 | `python3 -m ci.check_no_driver` | | No launcher code in this repository, and no import of an unaliased `camoucat.<module>` |
 | `python3 -m ci.check_driver_ref --on-main` | | `ci/driver-ref` is empty or a full camoucore commit, as `main` requires |
+| `python3 browser/scripts/upgrade_check.py [version]` | | Which patches would not apply to another Firefox ([upgrade step](../docs/patch-upgrading-guide.md#step-1-bump-the-version-and-find-the-broken-patches)); [`upgrade-check.yml`](../.github/workflows/upgrade-check.yml) runs it weekly |
 | `python3 browser/scripts/fetch-ubo.py resolve` | | The uBlock Origin release a cut would bundle |
 | `make -C browser stage-ubo` | | Bundle it into your build tree's `dist/bin`, as packaging does |
 | `python3 -m pytest ci/tests -q` | | The pipeline's own tests |

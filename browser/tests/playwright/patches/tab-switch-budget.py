@@ -3,15 +3,15 @@ A tab switch that never completes cannot wedge input (docs/input-dispatch.md).
 
 `activateAndRun()` (additions/juggler/TargetRegistry.js) serializes every input
 command on a process-global chain and bounds each slot at 30s. It used to wait
-for the `TabSwitchDone` event before arming that bound, so an event that never
-fired stalled the chain, and every later input command in every tab, with no
+for the tab switch before arming that bound, so an event that never fired
+stalled the chain, and every later input command in every tab, with no
 way out. It also left its event listener on the window.
 
 The guard opens a second tab from the first page, so the first is a background
 tab of the same window, and makes a capturing listener on the window swallow
-`TabSwitchDone` (Marionette's chrome context). A mouse move on the background
+`TabSwitched` and `TabSwitchDone` (Marionette's chrome context). A mouse move on the background
 page must then fail once the slot budget expires, since its input never ran,
-and leave no `TabSwitchDone` listener on the window. Once the event flows
+and leave no listener for either on the window. Once the events flow
 again, the page must see a later move, and not the one that expired.
 
 Every browser call is bounded, so a returning deadlock fails here in about a
@@ -36,18 +36,18 @@ RECOVERY_S = 10
 WAITERS = """
 const win = Services.wm.getMostRecentWindow("navigator:browser");
 return Services.els.getListenerInfoFor(win)
-  .filter(info => info.type == "TabSwitchDone" && !info.capturing).length;
+  .filter(info => ["TabSwitched", "TabSwitchDone"].includes(info.type) && !info.capturing).length;
 """
 
 SWALLOW = """
 const win = Services.wm.getMostRecentWindow("navigator:browser");
-win.__swallowTabSwitchDone = e => e.stopImmediatePropagation();
-win.addEventListener("TabSwitchDone", win.__swallowTabSwitchDone, true);
+win.__swallowTabSwitch = e => e.stopImmediatePropagation();
+for (const type of ["TabSwitched", "TabSwitchDone"]) win.addEventListener(type, win.__swallowTabSwitch, true);
 """
 
 RELEASE = """
 const win = Services.wm.getMostRecentWindow("navigator:browser");
-win.removeEventListener("TabSwitchDone", win.__swallowTabSwitchDone, true);
+for (const type of ["TabSwitched", "TabSwitchDone"]) win.removeEventListener(type, win.__swallowTabSwitch, true);
 """
 
 RECORD_MOVES = """() => {
@@ -75,7 +75,7 @@ async def check(background, front, m) -> list:
     except Exception as exc:  # the expected outcome: the slot expired before its input ran
         error = exc
     waited = time.time() - started
-    print(f"  move on a background tab, TabSwitchDone swallowed: returned after {waited:.1f}s"
+    print(f"  move on a background tab, the switch's events swallowed: returned after {waited:.1f}s"
           f" ({'error: ' + str(error).splitlines()[0] if error else 'no error'})")
     if waited < SLOT_BUDGET_S - 5:
         failures.append(f"the move returned after {waited:.1f}s, before the {SLOT_BUDGET_S}s slot"
@@ -83,9 +83,9 @@ async def check(background, front, m) -> list:
     if error is None:
         failures.append("the move reported success although its input never ran")
     leaked = m.js(WAITERS) - baseline
-    print(f"  TabSwitchDone listeners left behind: {leaked}")
+    print(f"  tab switch listeners left behind: {leaked}")
     if leaked:
-        failures.append(f"{leaked} TabSwitchDone listener(s) left on the window after the slot expired")
+        failures.append(f"{leaked} tab switch listener(s) left on the window after the slot expired")
 
     m.js(RELEASE)
     try:

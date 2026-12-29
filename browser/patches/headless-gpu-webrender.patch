@@ -20,7 +20,7 @@ index 728fa98..8ebf975 100644
      attribs.push_back(LOCAL_EGL_RENDERABLE_TYPE);
      attribs.push_back(LOCAL_EGL_OPENGL_ES2_BIT);
 diff --git a/gfx/thebes/gfxPlatform.cpp b/gfx/thebes/gfxPlatform.cpp
-index 9385c82..177fd03 100644
+index 9385c82..443aa4b 100644
 --- a/gfx/thebes/gfxPlatform.cpp
 +++ b/gfx/thebes/gfxPlatform.cpp
 @@ -2385,7 +2385,25 @@ void gfxPlatform::InitCompositorAccelerationPrefs() {
@@ -50,6 +50,26 @@ index 9385c82..177fd03 100644
      feature.ForceDisable(FeatureStatus::Blocked,
                           "Acceleration blocked by headless mode",
                           "FEATURE_FAILURE_COMP_HEADLESSMODE"_ns);
+@@ -4003,7 +4021,7 @@ bool gfxPlatform::FallbackFromAcceleration(FeatureStatus aStatus,
+        !StaticPrefs::gfx_canvas_accelerated_allow_in_parent_AtStartup()) ||
+       (gfxVars::AllowWebGPU() &&
+        !StaticPrefs::dom_webgpu_allow_in_parent_AtStartup()) ||
+-      (gfxVars::AllowWebGL() &&
++      (gfxVars::AllowWebGL() && !IsHeadless() &&
+        !StaticPrefs::webgl_allow_in_parent_AtStartup())) {
+     // Because content has a lot of control over inputs to remote canvas, we
+     // try to disable it as part of our final fallback step before disabling
+@@ -4050,7 +4068,9 @@ void gfxPlatform::DisableAllCanvasForFallback(FeatureStatus aStatus,
+     gfxVars::SetAllowWebGPU(false);
+   }
+ 
+-  if (gfxVars::AllowWebGL() &&
++  // Camoucat: headless keeps WebGL in the parent process when the GPU process
++  // fails, as InitWebGLConfig does when headless has none.
++  if (gfxVars::AllowWebGL() && !IsHeadless() &&
+       !StaticPrefs::webgl_allow_in_parent_AtStartup()) {
+     gfxConfig::Disable(Feature::WEBGL, aStatus, aMessage, aFailureId);
+     gfxVars::SetAllowWebGL(false);
 diff --git a/gfx/webrender_bindings/RenderCompositor.cpp b/gfx/webrender_bindings/RenderCompositor.cpp
 index ae078aa..2b40bde 100644
 --- a/gfx/webrender_bindings/RenderCompositor.cpp
@@ -392,6 +412,65 @@ index 3310dc4..a457617 100644
  if CONFIG["MOZ_WIDGET_TOOLKIT"] == "android":
      EXPORTS.mozilla.webrender += [
          "RenderAndroidHardwareBufferTextureHost.h",
+diff --git a/security/sandbox/win/src/sandboxbroker/sandboxBroker.cpp b/security/sandbox/win/src/sandboxbroker/sandboxBroker.cpp
+index 74c0e54..7941def 100644
+--- a/security/sandbox/win/src/sandboxbroker/sandboxBroker.cpp
++++ b/security/sandbox/win/src/sandboxbroker/sandboxBroker.cpp
+@@ -47,6 +47,7 @@
+ #include "nsString.h"
+ #include "nsTArray.h"
+ #include "nsTHashtable.h"
++#include "prenv.h"
+ #include "sandbox/win/src/app_container.h"
+ #include "sandbox/win/src/sandbox.h"
+ #include "sandbox/win/src/security_level.h"
+@@ -1332,6 +1333,17 @@ void SandboxBroker::SetSecurityLevelForContentProcess(int32_t aSandboxLevel,
+   }
+ }
+ 
++// Camoucat: whether this process's window station is a logged-in user's
++// desktop. A service, a CI job or an SSH login has one of its own.
++static bool HasInteractiveWindowStation() {
++  USEROBJECTFLAGS flags = {};
++  HWINSTA winsta = ::GetProcessWindowStation();
++  return !winsta ||
++         !::GetUserObjectInformationW(winsta, UOI_FLAGS, &flags, sizeof(flags),
++                                      nullptr) ||
++         (flags.dwFlags & WSF_VISIBLE);
++}
++
+ void SandboxBroker::SetSecurityLevelForGPUProcess(int32_t aSandboxLevel) {
+   MOZ_RELEASE_ASSERT(mPolicy, "mPolicy must be set before this call.");
+   MOZ_RELEASE_ASSERT(aSandboxLevel >= 1);
+@@ -1344,12 +1356,28 @@ void SandboxBroker::SetSecurityLevelForGPUProcess(int32_t aSandboxLevel) {
+   sandbox::IntegrityLevel initialIntegrityLevel = sandbox::INTEGRITY_LEVEL_LOW;
+   sandbox::IntegrityLevel delayedIntegrityLevel = sandbox::INTEGRITY_LEVEL_LOW;
+ 
++  // Camoucat: the process creates its event window before it lowers its token
++  // (GPUProcessImpl::Init). Windows labels the interactive window station low
++  // integrity, but no other, and a low process may not create a window there:
++  // the GPU process crashed at startup, and headless had no WebGL. Start it at
++  // medium there; StartSandbox still lowers it to low.
++  const bool startsAtMedium =
++      PR_GetEnv("MOZ_HEADLESS") && !HasInteractiveWindowStation();
++  if (startsAtMedium) {
++    initialIntegrityLevel = sandbox::INTEGRITY_LEVEL_MEDIUM;
++  }
++
+   sandbox::JobLevel jobLevel = sandbox::JobLevel::kLockdown;
+ 
+   uint32_t uiExceptions =
+       JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS | JOB_OBJECT_UILIMIT_DESKTOP |
+       JOB_OBJECT_UILIMIT_EXITWINDOWS | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS |
+       JOB_OBJECT_UILIMIT_HANDLES | JOB_OBJECT_UILIMIT_GLOBALATOMS;
++  if (startsAtMedium) {
++    // For window messages it keeps the level it started with, which reaches
++    // the browser's windows. Headless draws in none, so take those away.
++    uiExceptions &= ~JOB_OBJECT_UILIMIT_HANDLES;
++  }
+   if (StaticPrefs::security_sandbox_gpu_disable_job_uilimits()) {
+     uiExceptions |= JOB_OBJECT_UILIMIT_ALL;
+   }
 diff --git a/widget/headless/HeadlessCompositorWidget.cpp b/widget/headless/HeadlessCompositorWidget.cpp
 index 2804831..a8ed004 100644
 --- a/widget/headless/HeadlessCompositorWidget.cpp

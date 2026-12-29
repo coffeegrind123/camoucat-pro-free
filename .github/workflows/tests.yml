@@ -807,6 +807,8 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - uses: ./.github/actions/driver
       - uses: ./.github/actions/fpgen-model
+      - if: matrix.leg == 'parity'
+        run: pip install -r browser/tests/playwright/requirements.txt
       # Fonts and properties.json are staged into the artifact by the build job;
       # `make stage-fonts` here would find no source tree and do nothing.
       # ipv4-only-network.py builds its test network in an unprivileged user

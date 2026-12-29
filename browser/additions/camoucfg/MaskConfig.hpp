@@ -598,6 +598,33 @@ inline const nlohmann::json* FindNested(std::string_view domain,
   return table ? table->Find(key) : nullptr;
 }
 
+// webGl[2]:shaderPrecisionFormats, parsed once: formatting a pair into its
+// "35633,36338" key on every call made getShaderPrecisionFormat take 3.5x as
+// long as stock's from script.
+constexpr uint32_t kFragmentShader = 0x8B30;  // then VERTEX_SHADER
+constexpr uint32_t kLowFloat = 0x8DF0;        // ... HIGH_INT, six in a row
+constexpr uint32_t kPrecisions = 6;
+using PrecisionFormat = std::array<int32_t, 3UL>;  // rangeMin, rangeMax, precision
+using PrecisionTable = std::array<std::optional<PrecisionFormat>, 2 * kPrecisions>;
+
+template <typename Find>
+inline PrecisionTable ParsePrecisions(const Find& aFind) {
+  PrecisionTable table;
+  for (uint32_t i = 0; i < table.size(); ++i) {
+    const nlohmann::json* format =
+        aFind(std::to_string(kFragmentShader + i / kPrecisions) + "," +
+              std::to_string(kLowFloat + i % kPrecisions));
+    if (!format || !format->contains("rangeMin") ||
+        !format->contains("rangeMax") || !format->contains("precision")) {
+      continue;
+    }
+    table[i] = PrecisionFormat{(*format)["rangeMin"].get<int32_t>(),
+                               (*format)["rangeMax"].get<int32_t>(),
+                               (*format)["precision"].get<int32_t>()};
+  }
+  return table;
+}
+
 // A browsing context's own WebGL tables (window.setWebGLConfig): the
 // webGl:* / webGl2:* keys of the GPU that context claims. They replace the
 // launch config's tables for its WebGL contexts, so a context of another GPU
@@ -609,16 +636,19 @@ struct WebGLTables {
   explicit WebGLTables(nlohmann::json aData) : data(std::move(aData)) {
     if (!data.is_object()) return;
     const char* params[2] = {"webGl:parameters", "webGl2:parameters"};
-    const char* precisions[2] = {"webGl:shaderPrecisionFormats",
+    const char* precisionKeys[2] = {"webGl:shaderPrecisionFormats",
                                  "webGl2:shaderPrecisionFormats"};
     for (int webgl2 = 0; webgl2 < 2; ++webgl2) {
       auto table = data.find(params[webgl2]);
       if (table != data.end() && table->is_object()) {
         paramIndex[webgl2] = EnumIndex(*table);
       }
-      table = data.find(precisions[webgl2]);
+      table = data.find(precisionKeys[webgl2]);
       if (table != data.end() && table->is_object()) {
-        precisionIndex[webgl2] = IndexObject(*table);
+        precisions[webgl2] = ParsePrecisions([&](const std::string& aKey) {
+          const auto format = table->find(aKey);
+          return format == table->end() ? nullptr : &*format;
+        });
       }
     }
   }
@@ -627,7 +657,7 @@ struct WebGLTables {
 
   nlohmann::json data;
   EnumIndex paramIndex[2];      // [isWebGL2]
-  KeyIndex precisionIndex[2];   // [isWebGL2]
+  PrecisionTable precisions[2];  // [isWebGL2]
 };
 
 // The webGl[2]:parameters entry for a WebGL enum, or null. `tables`: the
@@ -668,28 +698,25 @@ inline T MParamGL(uint32_t pname, T defaultValue, bool isWebGL2,
   return defaultValue;
 }
 
-inline std::optional<std::array<int32_t, 3UL>> MShaderData(
+// The webGl[2]:shaderPrecisionFormats entry for a shader and precision type, or
+// nullopt. `tables`: the context's own, else (null) the launch config's.
+inline std::optional<PrecisionFormat> MShaderData(
     uint32_t shaderType, uint32_t precisionType, bool isWebGL2,
     const WebGLTables* tables = nullptr) {
-  std::string valueName =
-      std::to_string(shaderType) + "," + std::to_string(precisionType);
-  if (const auto* value =
-          tables ? tables->precisionIndex[isWebGL2].Find(valueName)
-                 : FindNested(isWebGL2 ? "webGl2:shaderPrecisionFormats"
-                                       : "webGl:shaderPrecisionFormats",
-                              valueName)) {
-    // Convert {rangeMin: int, rangeMax: int, precision: int} to array
-    const auto& data = *value;
-    // Assert rangeMin, rangeMax, and precision are present
-    if (!data.contains("rangeMin") || !data.contains("rangeMax") ||
-        !data.contains("precision")) {
-      return std::nullopt;
-    }
-    return std::array<int32_t, 3U>{data["rangeMin"].get<int32_t>(),
-                                   data["rangeMax"].get<int32_t>(),
-                                   data["precision"].get<int32_t>()};
-  }
-  return std::nullopt;
+  const uint32_t shader = shaderType - kFragmentShader;
+  const uint32_t precision = precisionType - kLowFloat;
+  if (shader > 1 || precision >= kPrecisions) return std::nullopt;
+  const size_t entry = shader * kPrecisions + precision;
+  if (tables) return tables->precisions[isWebGL2][entry];
+  static const auto launched = [](std::string_view aDomain) {
+    return ParsePrecisions([aDomain](const std::string& aKey) {
+      return FindNested(aDomain, aKey);
+    });
+  };
+  static const std::array<PrecisionTable, 2> sLaunch = {
+      launched("webGl:shaderPrecisionFormats"),
+      launched("webGl2:shaderPrecisionFormats")};
+  return sLaunch[isWebGL2][entry];
 }
 
 // webGl[2]:shaderPrecisionFormats:blockIfNotDefined, from the context's own

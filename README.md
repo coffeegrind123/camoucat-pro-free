@@ -64,22 +64,18 @@ appropriate.
 
 ### Offered upstream, still open
 
-- **Network header fixes.** Accept-Language and per-scheme Accept-Encoding
-  stay coherent; DNT and context locale are stable across navigation, and
-  `navigator.doNotTrack` gives only stock's values, `"1"` or `"unspecified"`
-  (a configured `"0"` reached the page as is). The
-  locale, Accept-Language and Accept-Encoding parts are offered upstream as
-  [#1158](https://github.com/daijro/camoufox/pull/1158); the DNT part stays here.
-  ([f5692e9](https://github.com/coffeegrind123/camoucat-pro-free/commit/f5692e90c05ae1859cf15f3433209c05d473d163), [8f6c776](https://github.com/coffeegrind123/camoucat-pro-free/commit/8f6c776c6c5e30d25888f37481e8c09d809560ed), [6c25aee](https://github.com/coffeegrind123/camoucat-pro-free/commit/6c25aeeb2acbe354635ad24d25d7e23d7c7d0609), [e2ae244](https://github.com/coffeegrind123/camoucat-pro-free/commit/e2ae244bf253b50019fd1174c53e1ce4cd5b7aba))
-- **A failed-jobs rerun can turn the tests green.** `download-artifact` keeps
-  the same-named artifact with the highest id, which need not be the newest
-  attempt's, so the Summary could read a rerun job's earlier failure. Each
-  `results-*` artifact now names its attempt. Offered upstream as
-  [#1157](https://github.com/daijro/camoufox/pull/1157).
-  ([cc695e36](https://github.com/coffeegrind123/camoucat-pro-free/commit/cc695e368b9e6aa39fa029bbab4470ea0fc34cb3))
+None.
 
 ### Other browser fixes
 
+- **Network header fixes.** Accept-Language and per-scheme Accept-Encoding
+  stay coherent; DNT and context locale are stable across navigation, and
+  `navigator.doNotTrack` gives only stock's values, `"1"` or `"unspecified"`
+  (a configured `"0"` reached the page as is). Upstream
+  merged the locale, Accept-Language and Accept-Encoding parts
+  ([#1158](https://github.com/daijro/camoucat/pull/1158)); the DNT part and the
+  locale a context sets for itself stay here.
+  ([f5692e9](https://github.com/coffeegrind123/camoucat-pro-free/commit/f5692e90c05ae1859cf15f3433209c05d473d163), [8f6c776](https://github.com/coffeegrind123/camoucat-pro-free/commit/8f6c776c6c5e30d25888f37481e8c09d809560ed), [6c25aee](https://github.com/coffeegrind123/camoucat-pro-free/commit/6c25aeeb2acbe354635ad24d25d7e23d7c7d0609), [e2ae244](https://github.com/coffeegrind123/camoucat-pro-free/commit/e2ae244bf253b50019fd1174c53e1ce4cd5b7aba))
 - **`set_viewport_size` returns at fractional display scales.** Juggler waited
   for the page's unrounded `innerWidth` to equal the request, which at 1.25,
   1.5 or 1.75 it never does exactly, so the call hung while the page already

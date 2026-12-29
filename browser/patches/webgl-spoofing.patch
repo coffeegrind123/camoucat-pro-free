@@ -614,11 +614,11 @@ index 097d202297..ae381a3684 100644
              }
              break;
  
-@@ -3020,6 +3334,23 @@
+@@ -3031,6 +3345,23 @@
      return nullptr;
    }
  
-+  // Check for spoofed value
++  // The identity's, after stock's lookup: an invalid enum raises INVALID_ENUM.
 +  const MaskConfig::WebGLTables* const tables = CamouWebGLTables();
 +  if (auto value = MaskConfig::MShaderData(shadertype, precisiontype,
 +                                           mIsWebGL2, tables)) {
@@ -635,9 +635,9 @@ index 097d202297..ae381a3684 100644
 +    return nullptr;
 +  }
 +
-   const auto& shaderPrecisions = *notLost->info.shaderPrecisions;
-   const auto args =
-       webgl::GetShaderPrecisionFormatArgs{shadertype, precisiontype};
+   return AsAddRefed(new WebGLShaderPrecisionFormatJS(*found));
+ }
+ 
 @@ -6409,6 +6740,23 @@
      return false;
    }

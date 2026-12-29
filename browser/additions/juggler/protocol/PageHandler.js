@@ -11,6 +11,7 @@ const {PageTarget} = ChromeUtils.importESModule('resource://gre/modules/juggler/
 const {setTimeout, clearTimeout} = ChromeUtils.importESModule('resource://gre/modules/Timer.sys.mjs');
 const {MouseDispatch, kAckDeadlineMs} = ChromeUtils.importESModule('resource://gre/modules/juggler/input/MouseDispatch.js');
 const kMoveIntervalMs = 8; // a 125 Hz mouse
+const kFrameShownMs = 1000; // the wait for a new frame to be composited
 const {logNormalDelay, clickHold, clickGap, kDoubleClickShare} = ChromeUtils.importESModule('resource://gre/modules/juggler/input/HumanDelay.js');
 const {cursory, humanizedMove} = ChromeUtils.importESModule('resource://gre/modules/juggler/input/CursorTrajectory.js');
 const {play} = ChromeUtils.importESModule('resource://gre/modules/juggler/input/Pacer.js');
@@ -73,6 +74,54 @@ function boundingRect(quads) {
 
 function hashConsoleMessage(params) {
   return params.location.lineNumber + ':' + params.location.columnNumber + ':' + params.location.url;
+}
+
+// Camoucat: Playwright implements route_web_socket() by replacing
+// window.WebSocket from an init script and exposing a '__pwWebSocketBinding'
+// in the default world (#775). Under world isolation that world is a sandbox
+// the page cannot see, so the mock lands where page script never looks and
+// sockets opened by the page are silently never intercepted. Reject the
+// installation instead: a loud protocol error beats an API that reports
+// success and drops every frame. Intercepting below the DOM object remains
+// future work; this is only the interim failure. The markers are specific to
+// WebSocket routing -- other Playwright-internal bindings (__pwWebAuthnBinding,
+// __pw_fn_* evaluate callbacks, the recorder's) keep working under isolation.
+const kWebSocketRouteBinding = '__pwWebSocketBinding';
+
+function rejectWebSocketRoute() {
+  if (ChromeUtils.camouGetBool('disableWorldIsolation', false))
+    return;
+  throw new Error("route_web_socket() is not supported under world isolation: " +
+    "Playwright installs its WebSocket mock and '__pwWebSocketBinding' in the isolated world, " +
+    'so WebSockets opened by page script would never be intercepted and routing would silently ' +
+    "do nothing (#775). Disable world isolation (launch config 'disableWorldIsolation': true) " +
+    'to use route_web_socket(), or remove the route.');
+}
+
+// Direct addBinding calls (older clients, raw Juggler clients) carry the
+// binding name as a parameter.
+export function rejectWebSocketRouteBinding(name) {
+  if (name === kWebSocketRouteBinding)
+    rejectWebSocketRoute();
+}
+
+// Current clients register each binding from an init script body and install
+// the WebSocket mock through another, both via setInitScripts rather than as a
+// binding name. Playwright 1.62.0 (camoucore 0.8.1) generates these exact
+// fragments: the bindings controller's addBinding template produces
+//   globalThis['__playwright__binding__controller__'].addBinding("__pwWebSocketBinding", false)
+// and packages/injected/src/webSocketMock.ts produces
+//   globalThis.__pwWebSocketDispatch = (request) => {
+// Match the fragments, not the bare names: an ordinary init script mentioning
+// a name in a string or comment must keep working under isolation.
+const kWebSocketRouteBindingInit = 'addBinding("__pwWebSocketBinding"';
+const kWebSocketRouteDispatchInit = 'globalThis.__pwWebSocketDispatch';
+
+export function rejectWebSocketRouteInitScripts(scripts) {
+  if ((scripts || []).some(({script}) => script &&
+      (script.includes(kWebSocketRouteBindingInit) ||
+       script.includes(kWebSocketRouteDispatchInit))))
+    rejectWebSocketRoute();
 }
 
 class WorkerHandler {
@@ -229,6 +278,7 @@ export class PageHandler {
       // An iframe's process starts on a blank document nobody navigated to.
       committed: !frameHost,
       listeners: [],
+      since: 0, // when its present document reported
     };
     const emitProtocolEvent = eventName => {
       return (...args) => this._session.emitEvent(eventName, ...args);
@@ -292,8 +342,21 @@ export class PageHandler {
     return host;
   }
 
+  // The page has another document: the last one acks no input any more, and
+  // waiting for it held the call for kAckDeadlineMs.
+  _abandonInputWaits() {
+    for (const watcher of this._pendingEventWatchers)
+      watcher.abandon();
+  }
+
   // What a process left behind when it went, or is about to report anew.
   _clearHost(host) {
+    host.since = Date.now();
+    if (host === this._pageHost)
+      this._abandonInputWaits();
+    // A page back from the bfcache keeps its WindowGlobal, but Firefox closes
+    // its input gate again.
+    this._userInputGateOpen = new WeakSet();
     for (const [workerId, worker] of [...this._workers]) {
       if (worker.host === host)
         this._onWorkerDestroyed({workerId});
@@ -356,13 +419,39 @@ export class PageHandler {
   async _focusedHost() {
     let host = this._pageHost;
     while (this._hosts.size) {
-      const frameId = await host.page.send('focusedRemoteFrame');
+      let frameId;
+      try {
+        frameId = await host.page.send('focusedRemoteFrame');
+      } catch (e) {
+        if (!this._isGone(host))
+          throw e;
+        // The focus went with the frame, to a document that is still here.
+        host = this._pageHost;
+        continue;
+      }
       const innerHost = frameId && this._innerHost(frameId);
       if (!innerHost)
         break;
       host = innerHost;
     }
     return host;
+  }
+
+  // A frame that was removed, or whose document moved to its embedder's process.
+  _isGone(host) {
+    return !!host.frameHost && this._hosts.get(host.frameHost) !== host;
+  }
+
+  // Keys go to the document that has the focus as they are pressed. One that
+  // goes away while they are takes them with it, as it does a person's.
+  async _sendKeys(method, params) {
+    const host = await this._focusedHost();
+    try {
+      return await host.page.sendOnce(method, params);
+    } catch (e) {
+      if (!this._isGone(host))
+        throw e;
+    }
   }
 
   async dispose() {
@@ -507,6 +596,8 @@ export class PageHandler {
       host.committed = true;
       params.name = this._frames.get(params.frameId)?.name ?? '';
     }
+    if (host === this._pageHost && !this._frames.get(params.frameId)?.parentFrameId)
+      this._abandonInputWaits();
     this._forgetFramesIn(params.frameId);
     const { restoredFrom, ...committed } = params;
     if (restoredFrom)
@@ -619,6 +710,7 @@ export class PageHandler {
   }
 
   async ['Page.addBinding']({ worldName, name, script }) {
+    rejectWebSocketRouteBinding(name);
     return await this._pageTarget.addBinding(worldName, name, script);
   }
 
@@ -869,6 +961,7 @@ export class PageHandler {
   }
 
   async ['Page.setInitScripts']({ scripts }) {
+    rejectWebSocketRouteInitScripts(scripts);
     return await this._pageTarget.setInitScripts(scripts);
   }
 
@@ -957,8 +1050,7 @@ export class PageHandler {
       }
       return;
     }
-    const host = await this._focusedHost();
-    return await host.page.send('dispatchKeyEvent', {type, keyCode, code, key, repeat, location, text});
+    return await this._sendKeys('dispatchKeyEvent', {type, keyCode, code, key, repeat, location, text});
   }
 
   async ['Page.dispatchTouchEvent'](options) {
@@ -980,6 +1072,27 @@ export class PageHandler {
     await this._awaitUserInputGate();
     const {host, x, y} = await this._hostAtPoint(options.x, options.y);
     return await host.page.send('dispatchTapEvent', {...options, x, y});
+  }
+
+  // Waits until the page, and a frame of another process at the point, are what
+  // the compositor gives the mouse to there (MouseDispatch.hasPointer).
+  async _pageHasPointer(win, {x, y}, type) {
+    const browser = this._pageTarget._linkedBrowser;
+    const dispatch = MouseDispatch.forBrowser(win, browser, {});
+    const page = () => browser.browsingContext?.currentWindowGlobal;
+    if (!await dispatch.hasPointer(x, y, page, kAckDeadlineMs, () => this._pageTarget.keepSelected())) {
+      dump(`[juggler] WARN ${type} at (${x}, ${y}) dropped: the page is still not on screen after ${kAckDeadlineMs}ms\n`);
+      return false;
+    }
+    // A frame is composited on its own, later than the page around it.
+    if ([...this._hosts.values()].some(host => Date.now() - host.since < kAckDeadlineMs)) {
+      const found = this._hostAtPoint(x, y).catch(() => null);
+      const late = new Promise(resolve => setTimeout(resolve, kFrameShownMs));
+      const host = (await Promise.race([found, late]))?.host;
+      if (host?.frameHost)
+        await dispatch.hasPointer(x, y, () => host.frameHost.windowGlobal(), kFrameShownMs);
+    }
+    return true;
   }
 
   // Camoucat: a move is queued in the renderer and reaches the page at the
@@ -1067,6 +1180,8 @@ export class PageHandler {
       // 2. Make sure compositor is flushed after scrolling.
       if (win.windowUtils.flushApzRepaints())
         await helper.awaitTopicWithin('apz-repaints-flushed', kAckDeadlineMs);
+      if (!await this._pageHasPointer(win, at, types[0]))
+        return;
       // 3. Get element's bounding box in the browser after the scroll is completed.
       //    MouseDispatch owns every conversion from these relative coordinates to
       //    absolute ones, and every wait for a renderer ack.
@@ -1433,7 +1548,8 @@ export class PageHandler {
       return;
     }
     this._dragOvers++;
-    await watcher.ensureEventsAndDispose(['dragover']);
+    await watcher.ensureEventWithin('dragover', kAckDeadlineMs);
+    watcher.dispose();
   }
 
   // Windows: OLE's DoDragDrop calls DragOver on a timer while the button is
@@ -1649,7 +1765,15 @@ export class PageHandler {
       if (step.t > previous)
         await new Promise(resolve => setTimeout(resolve, step.t - previous));
       previous = step.t;
-      await this._pageTarget.activateAndRun(() => this._sendWheelStep(win, modifiers, step), activation);
+      // Asked at each notch: an add-on's tab can take the front between two.
+      let shown = true;
+      await this._pageTarget.activateAndRun(async () => {
+        shown = await this._pageHasPointer(win, step, 'wheel');
+        if (shown)
+          this._sendWheelStep(win, modifiers, step);
+      }, activation);
+      if (!shown)
+        return;
     }
   }
 
@@ -1684,6 +1808,8 @@ export class PageHandler {
       const win = this._pageTarget._window;
       if (win.windowUtils.flushApzRepaints())
         await helper.awaitTopicWithin('apz-repaints-flushed', kAckDeadlineMs);
+      if (!await this._pageHasPointer(win, {x, y}, 'wheel'))
+        return;
       // 3. Measure at dispatch, after the await, like Page.dispatchMouseEvent:
       //    a wheel at relative y == 0 would otherwise land on the
       //    chrome/content boundary and scroll the tab strip.
@@ -1701,8 +1827,7 @@ export class PageHandler {
 
   async ['Page.insertText'](options) {
     await this._awaitUserInputGate();
-    const host = await this._focusedHost();
-    return await host.page.send('insertText', options);
+    return await this._sendKeys('insertText', options);
   }
 
   async ['Page.crash'](options) {
