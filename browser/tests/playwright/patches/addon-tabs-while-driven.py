@@ -18,6 +18,13 @@ no mouse input until it has. A click that did not wait for it was lost after
 
   - every click reaches the page, and returns within 3 s.
 
+Firefox can show the add-on's page for an instant after the driven tab counts as
+in front again. A press or a release sent just then went to the add-on's page,
+about one click in 500 with a new tab every 120 ms. The add-on's page reports
+every mouse event it gets:
+
+  - it gets none.
+
 runtime.openOptionsPage() has its own way to a tab: into a window that is still
 starting, and into the selected tab when that is blank. The first left
 new_page() waiting for good, the second replaced the page it had just returned.
@@ -56,7 +63,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import Marionette, free_port, marionette_args, marionette_env, resolve_binary  # noqa: E402
 
-CLICKS, BUSY_CLICKS, PAGES = 300, 15, 25
+CLICKS, BUSY_CLICKS, FAST_CLICKS, PAGES = 300, 15, 100, 25
 SLOWEST_S = 3
 OPTIONS_PAGES = 40
 CALLS = 50
@@ -83,6 +90,8 @@ STEADY = """setTimeout(() => setInterval(() => browser.tabs.create({url: 'tab.ht
     fetch('%s' + 'opened').catch(() => {});
     setTimeout(() => browser.tabs.remove(tab.id).catch(() => {}), 300);
   }, () => {}), 150), %d);"""
+# A new tab in front every 120 ms, gone half that time later.
+FAST = STEADY.replace("), 300)", "), 60)").replace("), 150)", "), 120)")
 BURSTS = """let n = 0;
 const open = () => browser.tabs.create({url: 'tab.html', active: !!(++n %% 2)})
   .then(tab => {
@@ -152,10 +161,13 @@ if (location.pathname === '/busy')
 
 class Handler(http.server.BaseHTTPRequestHandler):
     opened = 0  # tabs the add-on opened
+    stolen = []  # mouse events its page got
     tabs = None  # options pages it got for its calls at once
 
     def do_GET(self):
         Handler.opened += self.path == "/opened"
+        if self.path.startswith("/got?"):
+            Handler.stolen.append(self.path.split("?")[1])
         if self.path.startswith("/tabs?"):
             Handler.tabs = int(self.path.split("?")[1])
         self.send_response(200)
@@ -169,11 +181,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def add_on(root: Path, background: str, **manifest) -> None:
+TAB = """for (const type of ['mousemove', 'mousedown', 'mouseup', 'click', 'wheel'])
+  addEventListener(type, event => { fetch('%sgot?' + type + ',' + event.clientX).catch(() => {}); }, true);"""
+
+
+def add_on(root: Path, background: str, url: str = "", **manifest) -> None:
     root.joinpath("manifest.json").write_text(json.dumps({**MANIFEST, **manifest}))
     root.joinpath("background.js").write_text(background)
+    root.joinpath("tab.js").write_text(TAB % url if url else "")
     for name in ("tab", "options"):
-        root.joinpath(f"{name}.html").write_text(f"<!doctype html><title>{name}</title>")
+        root.joinpath(f"{name}.html").write_text(
+            f"<!doctype html><title>{name}</title>" + "<body><script src=tab.js></script>" * (name == "tab"))
 
 
 async def click(browser, url: str, clicks: int) -> tuple:
@@ -205,21 +223,23 @@ async def click(browser, url: str, clicks: int) -> tuple:
 
 async def clicks_beside(browser, url: str, clicks: int) -> tuple:
     """click(), which says nothing if the add-on opened too few tabs."""
-    Handler.opened = 0
+    Handler.opened, Handler.stolen = 0, []
     clicked, lost = await click(browser, url, clicks)
+    if Handler.stolen:
+        lost.append(f"the add-on's page got {Handler.stolen[:5]}")
     if Handler.opened < MIN_TABS:
         lost.append(f"the add-on opened only {Handler.opened} tabs")
     return clicked, lost
 
 
-async def busy_clicks_beside(background: str, url: str) -> tuple:
+async def clicks_with(background: str, url: str, path: str, clicks: int) -> tuple:
     from camoucat.async_api import AsyncCamoucat
 
     with tempfile.TemporaryDirectory() as addon:
-        add_on(Path(addon), background % (url, START_S * 1000), permissions=["tabs", "<all_urls>"])
+        add_on(Path(addon), background % (url, START_S * 1000), url, permissions=["tabs", "<all_urls>"])
         async with AsyncCamoucat(headless=True, os="linux", executable_path=str(resolve_binary()), geoip=False,
                                  addons=[addon], allow_addon_new_tab=True, i_know_what_im_doing=True) as browser:
-            return await clicks_beside(browser, url + "busy", BUSY_CLICKS)
+            return await clicks_beside(browser, url + path, clicks)
 
 
 async def at_once(url: str, in_tab: bool) -> list:
@@ -322,7 +342,7 @@ async def main() -> int:
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     checks = []
     with tempfile.TemporaryDirectory() as addon:
-        add_on(Path(addon), BACKGROUND % (url, START_S * 1000), permissions=["tabs", "<all_urls>"])
+        add_on(Path(addon), BACKGROUND % (url, START_S * 1000), url, permissions=["tabs", "<all_urls>"])
         async with AsyncCamoucat(headless=True, os="linux", executable_path=str(resolve_binary()), geoip=False,
                                  addons=[addon], allow_addon_new_tab=True, i_know_what_im_doing=True) as browser:
             clicked, lost = await clicks_beside(browser, url, CLICKS)
@@ -343,9 +363,12 @@ async def main() -> int:
             if not Handler.opened:
                 refused.append("the add-on opened no tab")
             checks.append((f"new_page() works, {PAGES - len(refused)} of {PAGES}", refused))
-    for background, what in ((BURSTS, "under bursts of tabs"), (STEADY, "while tabs open without a pause")):
-        clicked, lost = await busy_clicks_beside(background, url)
-        checks.append((f"a click reaches a busy page {what}, {clicked - len(lost)} of {clicked}", lost))
+    for background, page, clicks, what in (
+            (BURSTS, "busy", BUSY_CLICKS, "a busy page under bursts of tabs"),
+            (STEADY, "busy", BUSY_CLICKS, "a busy page while tabs open without a pause"),
+            (FAST, "", FAST_CLICKS, "the page and not a tab that is gone at once")):
+        clicked, lost = await clicks_with(background, url, page, clicks)
+        checks.append((f"a click reaches {what}, {clicked - len(lost)} of {clicked}", lost))
     for in_tab in (True, False):
         wrong = await beside_options(url, in_tab)
         checks.append((f"new_page() works beside an options page {'in a tab' if in_tab else 'in about:addons'}", wrong))
