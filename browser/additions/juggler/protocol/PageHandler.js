@@ -949,7 +949,7 @@ export class PageHandler {
   // relative y == 0 would otherwise land on the chrome/content boundary and
   // scroll the tab strip.
   _sendWheelStep(win, modifiers, step) {
-    MouseDispatch.forBrowser(win, this._pageTarget._linkedBrowser, {modifiers}).sendWheel(step.x, step.y, {
+    return MouseDispatch.forBrowser(win, this._pageTarget._linkedBrowser, {modifiers}).sendWheel(step.x, step.y, {
       deltaX: step.dx,
       deltaY: step.dy,
       deltaZ: step.dz,
@@ -1102,7 +1102,7 @@ export class PageHandler {
   // reaches the page as a real mouse's motion does: about two moves per frame
   // in getCoalescedEvents(), one pointerrawupdate each. The page has seen the
   // last move before any other command of this page runs (beforeDispatch).
-  async _sendMove(dispatch, watcher, x, y) {
+  async _sendMove(dispatch, watcher, x, y, regain) {
     const wait = this._lastMoveAt + kMoveIntervalMs - Date.now();
     if (wait > 0)
       await new Promise(resolve => setTimeout(resolve, wait));
@@ -1113,7 +1113,7 @@ export class PageHandler {
     this._lastMoveAt = Date.now();
     // Listen before dispatching, so the tick cannot come first.
     const delivery = new EventWatcher(this._pageEventSink, ['mousemove'], this._pendingEventWatchers);
-    const pending = await dispatch.sendQueuedMove(watcher, delivery, x, y);
+    const pending = await dispatch.sendQueuedMove(watcher, delivery, x, y, regain);
     // The newest move is the one the coalesced dispatch acks.
     this._moveDelivery?.dispose();
     this._moveDelivery = pending;
@@ -1200,6 +1200,7 @@ export class PageHandler {
       const acks = types.includes('mousemove') ? [...types, 'mousequeued'] : types;
       const watcher = new EventWatcher(this._pageEventSink, acks, this._pendingEventWatchers);
       const promises = [];
+      const regain = () => this._pageHasPointer(win, at, types[0]);
       for (const eventType of types) {
         // Camoufox: with humanize on, a direct mousemove becomes a human-like
         // trajectory of intermediate mousemoves that ends exactly on the
@@ -1224,11 +1225,11 @@ export class PageHandler {
           const start = this._cursorEntered ? this._lastTrackedPos : {x: NaN, y: NaN};
           await dispatch.sendTrajectoryAcked(watcher, 'mousemove', start, humanized.plan,
               (plan, dispatchStep) => play(plan, dispatchStep, {signal: this._humanizeAbort.signal, deadlineMs: humanized.deadlineMs}),
-              () => this._sendMove(dispatch, watcher, at.x, at.y));
+              () => this._sendMove(dispatch, watcher, at.x, at.y, regain));
         } else if (eventType === 'mousemove') {
-          promises.push(this._sendMove(dispatch, watcher, at.x, at.y));
+          promises.push(this._sendMove(dispatch, watcher, at.x, at.y, regain));
         } else {
-          promises.push(dispatch.sendAcked(watcher, eventType, at.x, at.y));
+          promises.push(dispatch.sendUntilReached(watcher, eventType, at.x, at.y, regain));
         }
       }
       await Promise.all(promises);
@@ -1768,9 +1769,9 @@ export class PageHandler {
       // Asked at each notch: an add-on's tab can take the front between two.
       let shown = true;
       await this._pageTarget.activateAndRun(async () => {
-        shown = await this._pageHasPointer(win, step, 'wheel');
-        if (shown)
-          this._sendWheelStep(win, modifiers, step);
+        do
+          shown = await this._pageHasPointer(win, step, 'wheel');
+        while (shown && this._sendWheelStep(win, modifiers, step));
       }, activation);
       if (!shown)
         return;
@@ -1808,12 +1809,10 @@ export class PageHandler {
       const win = this._pageTarget._window;
       if (win.windowUtils.flushApzRepaints())
         await helper.awaitTopicWithin('apz-repaints-flushed', kAckDeadlineMs);
-      if (!await this._pageHasPointer(win, {x, y}, 'wheel'))
-        return;
       // 3. Measure at dispatch, after the await, like Page.dispatchMouseEvent:
       //    a wheel at relative y == 0 would otherwise land on the
       //    chrome/content boundary and scroll the tab strip.
-      MouseDispatch.forBrowser(win, this._pageTarget._linkedBrowser, {modifiers}).sendWheel(x, y, {
+      const send = () => MouseDispatch.forBrowser(win, this._pageTarget._linkedBrowser, {modifiers}).sendWheel(x, y, {
         deltaX: linesX,
         deltaY: linesY,
         deltaZ: deltaZ || 0,
@@ -1822,6 +1821,7 @@ export class PageHandler {
         lineOrPageDeltaY: linesY,
         nativeNotches: !macOS,
       });
+      while (await this._pageHasPointer(win, {x, y}, 'wheel') && send());
     }, { muteNotificationsPopup: true });
   }
 

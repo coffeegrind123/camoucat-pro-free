@@ -176,7 +176,13 @@ takes longer than `kAckDeadlineMs`. A new frame of another process gets the
 same wait, up to a second. While it waits, the page's tab is kept in front, and the wait lasts until
 Firefox has finished switching to it: an add-on that may open tabs can take the
 front after `activateAndRun` gave it to the page (`PageTarget.keepSelected`,
-guard `addon-tabs-while-driven.py`). The reverse holds too: once the page has
+guard `addon-tabs-while-driven.py`). Waiting is not enough: the compositor can
+still show the add-on's page, late, between that answer and the event, and the
+add-on's page then got the press or the release (1 click in 500 with a tab
+every 120 ms). So each event names its page (`jugglerAimInput`). Where Firefox
+settles which process gets it, `EventStateManager::DispatchCrossProcessEvent`,
+an event for another page is not sent (`jugglerInputMissed`), and Juggler waits
+and sends it again. The reverse holds too: once the page has
 another document, the waits for acks from the last one end
 (`EventWatcher.abandon`) instead of running out the deadline. Guard:
 `juggler-input-new-page.py`.

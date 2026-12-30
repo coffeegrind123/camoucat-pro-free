@@ -239,6 +239,25 @@ export class MouseDispatch {
     };
   }
 
+  /**
+   * Send an event that is for this browser's page and no other. Another tab's
+   * page can come under the pointer after hasPointer() was asked: Firefox
+   * shows it late, while the tab it switched back to already counts as in
+   * front. Such a page took one click in 500 while an add-on opened tabs
+   * (tests/playwright/patches/addon-tabs-while-driven.py). Returns whether the
+   * event missed the page, in which case nothing got it.
+   */
+  _aimed(send) {
+    const utils = this._win.windowUtils;
+    utils.jugglerAimInput(this._browser?.browsingContext?.currentWindowGlobal ?? null);
+    try {
+      send();
+      return utils.jugglerInputMissed;
+    } finally {
+      utils.jugglerAimInput(null);
+    }
+  }
+
   _sendAbsolute(eventType, absX, absY) {
     return this._win.windowUtils.jugglerSendMouseEvent(
       eventType,
@@ -305,7 +324,8 @@ export class MouseDispatch {
    * Returns the ack event object, or null if none arrived in time -- in which
    * case the event is dropped and a warning is logged -- or {taken} at once
    * when an open popup over the point (_popupAt) or the compositor took the
-   * event. Never rejects and never
+   * event, with {missed} when another tab's page would have (_aimed). Never
+   * rejects and never
    * waits forever: input dispatch is serialized on activateAndRun()'s
    * process-global chain, so an unbounded wait here wedges every later input
    * event in the process, in every tab, for the life of the browser.
@@ -315,7 +335,10 @@ export class MouseDispatch {
     const {x: absX, y: absY} = this.toAbsolute(x, y);
     const popup = this._popupAt(absX, absY);
     // This dispatches to the renderer synchronously.
-    const jugglerEventId = this._sendAbsolute(eventType, absX, absY);
+    let jugglerEventId;
+    const missed = this._aimed(() => { jugglerEventId = this._sendAbsolute(eventType, absX, absY); });
+    if (missed)
+      return {jugglerEventId: 0, taken: true, missed};
     // Id 0: the compositor kept the event, dragging a scrollbar with it.
     if (popup || !jugglerEventId)
       return {jugglerEventId, taken: true};
@@ -330,14 +353,26 @@ export class MouseDispatch {
   }
 
   /**
+   * sendAcked(), again when the event missed the page: once regain() says the
+   * page has the pointer back, as often as that takes within the deadline.
+   */
+  async sendUntilReached(watcher, eventType, x, y, regain) {
+    for (const end = Date.now() + kAckDeadlineMs; ;) {
+      const ack = await this.sendAcked(watcher, eventType, x, y);
+      if (!ack?.missed || Date.now() >= end || !await regain())
+        return ack;
+    }
+  }
+
+  /**
    * Dispatch a move and wait until the renderer has queued it. The page gets
    * it at the next refresh tick, coalesced with the moves queued since the
    * last one; the returned handle's delivered() waits for that, under the
    * same deadline (deliveryWatcher must listen for 'mousemove' from before
    * the dispatch). Returns null when the move was not queued in time.
    */
-  async sendQueuedMove(watcher, deliveryWatcher, x, y) {
-    const queued = await this.sendAcked(watcher, 'mousemove', x, y);
+  async sendQueuedMove(watcher, deliveryWatcher, x, y, regain) {
+    const queued = await this.sendUntilReached(watcher, 'mousemove', x, y, regain);
     // A move something else took never reaches the page either.
     if (!queued || queued.taken) {
       deliveryWatcher.dispose();
@@ -429,7 +464,8 @@ export class MouseDispatch {
     const send = async (x, y) => {
       if (Math.round(x) === lastX && Math.round(y) === lastY)
         return true;
-      // sendAcked dispatches before its first await.
+      // sendAcked dispatches before its first await. A point that missed the
+      // page is left out: sent again, it would come after later ones.
       outstanding.push(this.sendAcked(watcher, eventType, x, y).then(ack => {
         if (!ack)
           failed = true;
@@ -611,7 +647,8 @@ export class MouseDispatch {
    * Wheel events take the same conversion; they are not acked. ASYNC_ENABLED
    * sends them through the compositor, as the widget sends a real one: it
    * scrolls what is under the pointer, and a cross-site iframe there gets the
-   * event. Without it the page around the iframe did.
+   * event. Without it the page around the iframe did. Returns whether it
+   * missed the page (_aimed).
    */
   sendWheel(x, y, {deltaX, deltaY, deltaZ, deltaMode, lineOrPageDeltaX, lineOrPageDeltaY, nativeNotches = false}) {
     const {x: absX, y: absY} = this.toAbsolute(x, y);
@@ -621,7 +658,7 @@ export class MouseDispatch {
     const scale = deltaMode === 0 /* WheelEvent.DOM_DELTA_PIXEL */
         ? utils.toTopLevelWidgetRect(0, 0, 1, 1).width
         : 1;
-    utils.sendWheelEvent(
+    return this._aimed(() => utils.sendWheelEvent(
       absX,
       absY,
       deltaX * scale,
@@ -631,6 +668,6 @@ export class MouseDispatch {
       this._args.modifiers,
       lineOrPageDeltaX,
       lineOrPageDeltaY,
-      utils.WHEEL_EVENT_ASYNC_ENABLED | (nativeNotches ? utils.WHEEL_EVENT_NATIVE_NOTCHES : 0));
+      utils.WHEEL_EVENT_ASYNC_ENABLED | (nativeNotches ? utils.WHEEL_EVENT_NATIVE_NOTCHES : 0)));
   }
 }

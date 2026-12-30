@@ -80,6 +80,12 @@ None.
   [9e08bd66c](https://github.com/lang315/camoufox/commit/9e08bd66c3683095675f1d753f3fc7a5afe76e37) (their #693).
   ([e0b3ee4b5](https://github.com/coffeegrind123/camoucat-pro-free/commit/e0b3ee4b590c2a7be81e86a4834af67d5c86faca), guard
   [viewport-fractional-scale.py](browser/tests/playwright/patches/viewport-fractional-scale.py))
+- **Input never goes to another tab's page.** With `allow_addon_new_tab=True`,
+  about one click in 500 beside an add-on opening tabs went to the add-on's
+  page. An event for another page is no longer sent, and is sent again once the
+  driven page has the pointer.
+  ([719427e8c](https://github.com/coffeegrind123/camoucat-pro-free/commit/719427e8c4da8dccb2cae3e81eda9d3ccab68a92), guard
+  [addon-tabs-while-driven.py](browser/tests/playwright/patches/addon-tabs-while-driven.py))
 - **Characters outside a context's font list fall back inside it.** Under
   `setFontList`, a character none of the listed families has (CJK, Devanagari,
   Tamil, ...) was drawn from any host font, so a page measuring it saw families

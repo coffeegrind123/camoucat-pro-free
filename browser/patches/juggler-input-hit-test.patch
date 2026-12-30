@@ -52,7 +52,7 @@ index 4fa15b4d10..8aac03dfc0 100644
  #include "mozilla/layers/CompositorBridgeChild.h"
  #include "mozilla/layers/PCompositorBridgeTypes.h"
  #include "mozilla/layers/TouchActionHelper.h"
-@@ -755,9 +758,56 @@ nsDOMWindowUtils::JugglerSendMouseEvent(
+@@ -755,9 +758,69 @@ nsDOMWindowUtils::JugglerSendMouseEvent(
    auto result = nsContentUtils::SynthesizeMouseEvent(
        presShell, widget, aType, refPoint, mouseEventData, options,
        Optional<OwningNonNull<VoidFunction>>{});
@@ -99,6 +99,19 @@ index 4fa15b4d10..8aac03dfc0 100644
 +}
 +
 +NS_IMETHODIMP
++nsDOMWindowUtils::JugglerAimInput(WindowGlobalParent* aPage) {
++  EventStateManager::AimJugglerInput(aPage ? aPage->GetBrowserParent()
++                                           : nullptr);
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++nsDOMWindowUtils::GetJugglerInputMissed(bool* aMissed) {
++  *aMissed = EventStateManager::JugglerInputMissed();
++  return NS_OK;
++}
++
++NS_IMETHODIMP
 +nsDOMWindowUtils::GetJugglerAcceptsInput(bool* aAccepts) {
 +  nsPresContext* presContext = GetPresContext();
 +  nsPresContext* root = presContext ? presContext->GetRootPresContext() : nullptr;
@@ -109,6 +122,84 @@ index 4fa15b4d10..8aac03dfc0 100644
  NS_IMETHODIMP
  nsDOMWindowUtils::IsCORSSafelistedRequestHeader(const nsACString& aName,
                                                  const nsACString& aValue,
+diff --git a/dom/events/EventStateManager.cpp b/dom/events/EventStateManager.cpp
+index 294b486e96..b3375185cc 100644
+--- a/dom/events/EventStateManager.cpp
++++ b/dom/events/EventStateManager.cpp
+@@ -42,6 +42,7 @@
+ #include "mozilla/StaticPrefs_mousewheel.h"
+ #include "mozilla/StaticPrefs_ui.h"
+ #include "mozilla/StaticPrefs_zoom.h"
++#include "mozilla/StaticPtr.h"
+ #include "mozilla/TextComposition.h"
+ #include "mozilla/TextControlElement.h"
+ #include "mozilla/TextEditor.h"
+@@ -2176,6 +2177,30 @@ static void DispatchCrossProcessMouseExi
+   }
+ }
+ 
++// Camoucat: the page Juggler's input is for, and whether an event missed it.
++static StaticRefPtr<BrowserParent> sJugglerPage;
++static bool sJugglerInputMissed = false;
++
++// static
++void EventStateManager::AimJugglerInput(BrowserParent* aPage) {
++  sJugglerPage = aPage;
++  sJugglerInputMissed = false;
++}
++
++// static
++bool EventStateManager::JugglerInputMissed() { return sJugglerInputMissed; }
++
++// Asked where the target is final, so nothing can come between the question
++// and the event: a page that took the pointer meanwhile gets nothing.
++static bool MissesJugglerPage(BrowserParent* aRemote) {
++  if (!sJugglerPage || nsContentUtils::GetCommonBrowserParentAncestor(
++                           aRemote, sJugglerPage) == sJugglerPage) {
++    return false;
++  }
++  sJugglerInputMissed = true;
++  return true;
++}
++
+ void EventStateManager::DispatchCrossProcessEvent(WidgetEvent* aEvent,
+                                                   BrowserParent* aRemoteTarget,
+                                                   nsEventStatus* aStatus) {
+@@ -2251,6 +2276,9 @@ void EventStateManager::DispatchCrossPro
+                      PresShell::GetCapturingRemoteTarget()) {
+         remote = capturingRemote;
+       }
++      if (MissesJugglerPage(remote)) {
++        return;
++      }
+ 
+       // If a mouse is over a remote target A, and then moves to
+       // remote target B, we'd deliver the event directly to remote target B
+@@ -2316,6 +2344,9 @@ void EventStateManager::DispatchCrossPro
+               PointerLockManager::GetLockedRemoteTarget()) {
+         remote = pointerLockedRemote;
+       }
++      if (MissesJugglerPage(remote)) {
++        return;
++      }
+       remote->SendMouseWheelEvent(*aEvent->AsWheelEvent());
+       return;
+     }
+diff --git a/dom/events/EventStateManager.h b/dom/events/EventStateManager.h
+index 24bd0f5c5a..c6318324a6 100644
+--- a/dom/events/EventStateManager.h
++++ b/dom/events/EventStateManager.h
+@@ -463,6 +463,10 @@ class EventStateManager : public nsSuppo
+ 
+   static bool IsTopLevelRemoteTarget(nsIContent* aTarget);
+ 
++  // Camoucat: nsIDOMWindowUtils.jugglerAimInput and jugglerInputMissed.
++  static void AimJugglerInput(dom::BrowserParent* aPage);
++  static bool JugglerInputMissed();
++
+   // Returns the kind of APZ action the given WidgetWheelEvent will perform.
+   static Maybe<layers::APZWheelAction> APZWheelActionFor(
+       const WidgetWheelEvent* aEvent);
 diff --git a/dom/interfaces/base/nsIDOMWindowUtils.idl b/dom/interfaces/base/nsIDOMWindowUtils.idl
 index fc579a0b7d..e06e96e99e 100644
 --- a/dom/interfaces/base/nsIDOMWindowUtils.idl
@@ -121,7 +212,7 @@ index fc579a0b7d..e06e96e99e 100644
  
  [scriptable, function, uuid(56609ca4-8e06-4c4c-9918-2d95f8fa58d3)]
  interface nsISynthesizedEventCallback : nsISupports {
-@@ -345,6 +346,20 @@ interface nsIDOMWindowUtils : nsISupports {
+@@ -345,6 +346,29 @@ interface nsIDOMWindowUtils : nsISupports {
                           in unsigned long aIdentifier,
                           in boolean aDisablePointerEvent);
  
@@ -132,6 +223,15 @@ index fc579a0b7d..e06e96e99e 100644
 +   */
 +  boolean jugglerMouseReaches(in float aX, in float aY,
 +                              in WindowGlobalParent aPage);
++
++  /**
++   * Camoucat: the page the next mouse and wheel events are for, until it is
++   * called again with null. The compositor can put another tab's page under
++   * the pointer after jugglerMouseReaches() was asked. An event that would go
++   * to such a page is not sent, and jugglerInputMissed is then true.
++   */
++  void jugglerAimInput(in WindowGlobalParent aPage);
++  readonly attribute boolean jugglerInputMissed;
 +
 +  /**
 +   * Camoucat: whether the page takes user input yet
