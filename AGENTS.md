@@ -380,6 +380,8 @@ builds the tree with and fetches the profile pinned in
 `python3 scripts/pgo.py pin` and `python3 scripts/remote_settings.py pin` (the
 page-visible lists, bundled so the browser never polls for them). Install `ccache`. It caches compiles but not the
 LTO link, so an incremental build still relinks libxul across C++ and Rust.
+That link needs about 12 GB of memory; `make dir lto=off` (or `make set-target
+lto=off`) leaves it out for local work, and `package.py` refuses such a tree.
 After editing Juggler, prefs or copied resources, run `make build-js`; after
 editing C++, run `make build-cpp`. `make sync` copies changed additions without
 reapplying patches. `make dir` preserves `obj-*` unless `CAMOUFOX_CLOBBER=1` is
@@ -417,7 +419,7 @@ deletion are disabled. Run the suite that covers your change while you work:
 
 | You changed | Run |
 |---|---|
-| Patches, C++, Juggler | `make -C browser verify-patches compare=true`, then `python3 -m ci.run_build_tester --binary <camoucat-bin>` and `python3 -m ci.run_patch_guards --binary <camoucat-bin>` (one guard per shipped behaviour, in groups `spoofing`, `automation` and `parity`) |
+| Patches, C++, Juggler | `make -C browser verify-patches compare=true`, then `python3 -m ci.run_build_tester --binary <camoucat-bin>` and `python3 -m ci.run_patch_guards --binary <camoucat-bin>` (one guard per shipped behaviour, in groups `spoofing`, `automation`, `parity` and `proxy`) |
 | Automation behaviour | `make -C browser tests`, the upstream Playwright suite with `ci/skiplist.yml` applied |
 | `ci/` itself | `python3 -m pytest ci/tests -q` |
 
@@ -461,6 +463,7 @@ this section in step with the launcher options.
 
 - **Do not set identity values by hand.** Do not pass Playwright's `user_agent`, or `navigator.*`, `headers.User-Agent`, `screen.*`, `window.*`, `timezone` or `geolocation:*` in `config`. The identity is drawn as a whole; overriding one value leaves the rest describing a different machine. Use `os`, `screen`, `window`, `locale` and `geoip` instead. Manual config keys print a `LeakWarning`. A `timezone` the browser does not know raises `InvalidPropertyType`. The coherence checks never replace a key the caller set: one that contradicts the rest of the identity (a Mac at colorDepth 24, a macOS devicePixelRatio of 1.5) is kept, with a second `LeakWarning` that `i_know_what_im_doing` does not silence. Drawn values are repaired; every macOS identity reports colorDepth 30.
 - **Use `geoip=True` with a proxy.** Without it the timezone and locale are the identity's, not the proxy's, and a warning is printed.
+- **HTTP/3 behind a proxy needs `socks5://` with UDP ASSOCIATE.** A SOCKS5 proxy without it, and any HTTP proxy, gets HTTP/2. `proxy_dns` picks who resolves names ([docs/proxy-dns.md](docs/proxy-dns.md)).
 - **`page.evaluate` is isolated.** It cannot read globals the page defined. Use `main_world_eval=True` and prefix the script with `mw:`. Without the option, a `mw:` evaluate fails with "Main world evaluation is disabled". `mw:` cannot return a handle (`evaluate_handle`).
 - **Leave the viewport alone.** When the window size is spoofed, new pages default to `no_viewport=True`; forcing a `viewport` asks the window to resize to something the identity does not claim.
 - **The OS counts clicks and repeats keys.** A press's `detail` follows the identity's OS, not `click_count`: presses count up only when quick and in place (`dblclick` is). A key held with `keyboard.down` repeats until `keyboard.up`, with that OS's delay and interval ([docs/input-dispatch.md](docs/input-dispatch.md#click-count)).

@@ -1,27 +1,126 @@
 diff --git a/browser/components/extensions/parent/ext-browser.js b/browser/components/extensions/parent/ext-browser.js
-index 6dec797..819cacd 100644
+index 6dec797..a7e84ca 100644
 --- a/browser/components/extensions/parent/ext-browser.js
 +++ b/browser/components/extensions/parent/ext-browser.js
-@@ -67,6 +67,9 @@ extensions.on("page-shutdown", (type, context) => {
+@@ -66,8 +66,37 @@ extensions.on("page-shutdown", (type, context) => {
+ });
  /* eslint-enable mozilla/balanced-listeners */
  
- global.openOptionsPage = extension => {
-+  if (!ChromeUtils.camouGetBool('allowAddonNewtab', false)) {
-+    return Promise.reject({ message: "Rejected by Camoucat." });
+-global.openOptionsPage = extension => {
+-  let window = windowTracker.topWindow;
++// Camoucat: a tab an addon opens is a page the driver never asked for, so a
++// driven browser refuses it unless its launch allows it. One that nobody
++// drives opens it, as Firefox does.
++global.addonMayOpenTab = () =>
++  ChromeUtils.camouGetBool(
++    "allowAddonNewtab",
++    !Services.prefs.getBoolPref("camoucat.driven", false)
++  );
++global.ADDON_TAB_REFUSED =
++  "Camoucat: addons open no tabs in a driven browser unless allowAddonNewtab is set.";
++
++// Camoucat: the front window, once it has started. Firefox opens the page in
++// one that is still starting, the driver's next page, or already closed.
++const startedTopWindow = async () => {
++  let window;
++  while (
++    (window = windowTracker.topWindow) &&
++    (window.closed || !window.gBrowserInit?.delayedStartupFinished)
++  ) {
++    const { promise, resolve } = Promise.withResolvers();
++    const topic = "browser-delayed-startup-finished";
++    const started = subject => subject == window && resolve();
++    Services.obs.addObserver(started, topic);
++    window.addEventListener("unload", resolve, { once: true });
++    await promise;
++    Services.obs.removeObserver(started, topic);
 +  }
-   let window = windowTracker.topWindow;
++  return window;
++};
++
++const openOptionsPageIn = (window, extension) => {
    if (!window) {
      return Promise.reject({ message: "No browser window available" });
+   }
+@@ -95,6 +124,68 @@ global.openOptionsPage = extension => {
+   return window.BrowserAddonUI.openAddonsMgr(viewId);
+ };
+ 
++// Camoucat: extension => the options page it is opening: {opened, window, tab},
++// the last two once there is a tab for it.
++const optionsPagesOpening = new WeakMap();
++
++const isOpening = ({ window, tab }) =>
++  !tab ||
++  (!window.closed &&
++    !tab.closing &&
++    tab.linkedBrowser.currentURI.spec == "about:blank");
++
++// Camoucat: Firefox loads the page into the selected tab when that is blank,
++// which is a page the driver has just opened, so it gets a tab of its own. A
++// tab that is still loading is not found by its address: without
++// optionsPagesOpening every call made meanwhile opened one more, and all that
++// waited for a window opened theirs at once.
++const openDrivenOptionsPage = extension => {
++  let opening = optionsPagesOpening.get(extension);
++  if (opening && isOpening(opening)) {
++    return opening.opened;
++  }
++  opening = {};
++  optionsPagesOpening.set(extension, opening);
++  opening.opened = (async () => {
++    const options = extension.optionsPageProperties;
++    let window;
++    try {
++      window = await startedTopWindow();
++      const url = options?.open_in_tab ? options.page : "about:addons";
++      if (window && options && !window.switchToTabHavingURI(url, false)) {
++        opening.window = window;
++        opening.tab = window.gBrowser.addTrustedTab("about:blank", {
++          skipLoad: true,
++        });
++        window.gBrowser.selectedTab = opening.tab;
++      }
++    } finally {
++      if (!opening.tab) {
++        optionsPagesOpening.delete(extension);
++      }
++    }
++    try {
++      return await openOptionsPageIn(window, extension);
++    } finally {
++      // The about:addons of a window that is closing still answers Firefox,
++      // which then loads none into the tab.
++      if (opening.tab && !options.open_in_tab && isOpening(opening)) {
++        window.gBrowser.removeTab(opening.tab);
++      }
++    }
++  })();
++  return opening.opened;
++};
++
++global.openOptionsPage = extension => {
++  if (!addonMayOpenTab()) {
++    return Promise.reject({ message: ADDON_TAB_REFUSED });
++  }
++  return Services.prefs.getBoolPref("camoucat.driven", false)
++    ? openDrivenOptionsPage(extension)
++    : openOptionsPageIn(windowTracker.topWindow, extension);
++};
++
+ global.makeWidgetId = id => {
+   id = id.toLowerCase();
+   // FIXME: This allows for collisions.
 diff --git a/browser/components/extensions/parent/ext-tabs.js b/browser/components/extensions/parent/ext-tabs.js
-index cb2c4b3..1e982a4 100644
+index cb2c4b3..14d11c7 100644
 --- a/browser/components/extensions/parent/ext-tabs.js
 +++ b/browser/components/extensions/parent/ext-tabs.js
 @@ -691,6 +691,9 @@ this.tabs = class extends ExtensionAPIPersistent {
          }).api(),
  
          create(createProperties) {
-+          if (!ChromeUtils.camouGetBool('allowAddonNewtab', false)) {
-+            return Promise.reject({ message: "Rejected by Camoucat." });
++          if (!addonMayOpenTab()) {
++            return Promise.reject({ message: ADDON_TAB_REFUSED });
 +          }
            return new Promise(resolve => {
              let window =

@@ -90,9 +90,14 @@ the backstop. So does the drag path's `juggler-drag-finalized`, per input
 event: an answer a busy page gives later still decides the next event, so the
 drag drops, and mouseup ends the wait. `activateAndRun()` bounds the whole
 slot, tab switch included, at 30s, a backstop for the waits still unbounded in
-it (`TabSwitchDone`, the drag path's `dragover` and cross-process sends). A
+it (the switch's events, the drag path's `dragover` and cross-process sends). A
 slot that expires before its tab switch completes fails its command with "Tab
-switch did not complete within 30000ms"; the chain advances either way.
+switch did not complete within 30000ms"; the chain advances either way. The
+switch is over when the page is in front (`TabSwitched`): `TabSwitchDone` comes
+only once every other tab is put away, which an add-on that opens tabs prevents
+(guard `addon-tabs-while-driven.py`). A page that closes ends its slot, and the
+commands it still has queued fail at once: they held every other page's input
+for up to 30s each (guard `input-after-page-close.py`).
 
 **Curves that leave the page.** Measured over 400 random moves, 69% of Cursory
 paths stray outside the box spanned by their own endpoints, by up to 184px, and
@@ -151,7 +156,30 @@ input gate opens: `dom.input_events.security.minTimeElapsedInMS` (100 ms) after
 synthesized for tests, which the gate exempts, so they reached a page earlier
 than any person's could; its wheel is not exempt, so a wheel straight after
 `goto` lost notches. Every input command now waits for the gate once per
-document (`PageHandler._awaitUserInputGate`). Guard: `juggler-input-gate.py`.
+document (`PageHandler._awaitUserInputGate`), and again after the page comes
+back from the back/forward cache, which closes the gate. It asks Firefox
+(`nsIDOMWindowUtils.jugglerAcceptsInput`) rather than counting ticks itself: a
+page that was busy while it loaded owes them after the time has passed. Guard:
+`juggler-input-gate.py`.
+
+## The page on screen
+
+A mouse event goes to the page the compositor shows at its point. When a page
+replaces another across processes, or comes back from the back/forward cache,
+the compositor shows the old one until the new one is composited. A click right
+after `goto` or `go_back` then went to the hidden page: it was lost, and
+waited out two ack deadlines (10 s) when that page's process no longer
+answered. So a mouse or wheel command first waits until the hit test names the
+browser's present page (`MouseDispatch.hasPointer`,
+`nsIDOMWindowUtils.jugglerMouseReaches`), and is dropped with a warning if that
+takes longer than `kAckDeadlineMs`. A new frame of another process gets the
+same wait, up to a second. While it waits, the page's tab is kept in front, and the wait lasts until
+Firefox has finished switching to it: an add-on that may open tabs can take the
+front after `activateAndRun` gave it to the page (`PageTarget.keepSelected`,
+guard `addon-tabs-while-driven.py`). The reverse holds too: once the page has
+another document, the waits for acks from the last one end
+(`EventWatcher.abandon`) instead of running out the deadline. Guard:
+`juggler-input-new-page.py`.
 
 ## Move coalescing
 
@@ -353,6 +381,13 @@ call (lines as above), and the driver sends one call per event at that event's
 time. Click holds, the double-click gap and the hover dwell are off in that mode
 too: the driver's engine times its own presses.
 
+A wheel event takes the compositor's way too (`WHEEL_EVENT_ASYNC_ENABLED`), as
+the widget sends a real one. The compositor scrolls what is under the pointer,
+and the event goes to the frame that scrolls: a cross-site iframe, or the page
+around one that has nothing to scroll. Both were the same with an XTest wheel
+on Xvfb. Without it every wheel event went to the page's own process, and the
+page scrolled under an iframe that should have.
+
 ## Pasted text
 
 Playwright's `fill()` and `keyboard.insert_text()` send `Page.insertText`. A
@@ -368,9 +403,9 @@ through the system clipboard. The modifier leads V by about 60 ms and trails
 it by about 40 ms, as Shift does a key, and V is held 116.25 ms (SD 23.88;
 Dhakal et al., "Observations on Typing from 136 Million Keystrokes", CHI 2018).
 Every delay between a person's input events comes from `input/HumanDelay.js`,
-with the figures its caller cites: a normal draw for a key or modifier hold
-(`normalDelay(mean, sd, min, max)`) and a right-skewed log-normal for a click
-hold, hover dwell or double-click gap (`logNormalDelay(median, sigma, min, max)`),
+with the figures its caller cites: a normal draw for a modifier's lead and trail
+(`normalDelay(mean, sd, min, max)`) and a right-skewed log-normal for a key's hold
+or interval, a click hold, hover dwell or double-click gap (`logNormalDelay(median, sigma, min, max)`),
 as human timing is. A draw outside its bounds is drawn again (at most 100 times, then
 an error), so the bounds cut the distribution and put no mass on themselves; the cited
 mean or median is the untruncated distribution's.
@@ -378,6 +413,10 @@ mean or median is the untruncated distribution's.
 A page that cancels the paste, or the shortcut's `keydown`, and leaves the field
 as it was gets the text typed instead, as a person types what they cannot paste:
 key by key on a US keyboard, 238.66 ms press to press (SD 111.60, the same study).
+A key due before the one ahead of it is up goes down first, as a person rolls
+over keys; one that needs Shift, or follows one, waits for the keys held, so
+each key comes up under the Shift it went down with, and a key typed twice
+running comes up before it goes down again.
 A character with no US key arrives as an input method commits it. Typing stops
 with an error if the focus leaves the field, and a read-only field takes nothing,
 without error. A page that writes the pasted text in later than the shortcut's
@@ -398,6 +437,20 @@ like) are not clicked, and neither is a field another element covers, which a
 person could not click either: `fill()` works on it as Playwright's does.
 `fill()` still selects the field's text with `select()` first.
 `browser/tests/playwright/patches/driven-fill-paste.py` checks the events.
+
+### When the page goes away under the keys
+
+A paste takes about 200 ms and a capital leads with Shift, so a page can reload,
+move on, or remove the frame being typed into in the middle of one command. The
+keys go with the document they were for: after each pause `PageAgent` checks
+that the document is still the one shown (`isShown`), and if not it lets go of
+the modifier without an event and returns. The next document gets no key press
+and no text, and the command does not fail. `Page.insertText` and
+`Page.dispatchKeyEvent` go through `SimpleChannel`'s `sendOnce`: other commands
+without an answer are sent again when the page's process or its transport
+changes, and these would then be typed into the next page, or twice into the
+same one. `browser/tests/playwright/patches/driven-keys-page-change.py` cuts a
+paste and a capital at every key.
 
 ## Screenshots
 

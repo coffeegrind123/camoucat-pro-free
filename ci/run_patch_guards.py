@@ -6,11 +6,12 @@ These check that what they do still works in the built browser -- the most
 direct evidence that a Firefox bump did not quietly neuter a patch that still
 applies cleanly, which is the failure mode a compile check cannot catch.
 
-The guards fall into three groups, each its own suite and CI job:
+The guards fall into four groups, each its own suite and CI job:
 
   spoofing    a spoofed value still reaches the page and holds together
   automation  Playwright stays invisible to the page and never deadlocks it
   parity      what a page, or the OS, can observe matches stock Firefox
+  proxy       nothing goes around a proxy, and a site sees a Firefox at its exit
 
 Each guard is a standalone script exiting 0 or 1. Policy allows zero failures.
 Every guard belongs to exactly one group (ci/tests checks this), so a new one
@@ -35,12 +36,16 @@ from ._util import EVIDENCE_DIR, REPO_ROOT, log, run
 GUARD_DIR = REPO_ROOT / "browser" / "tests" / "playwright" / "patches"
 
 
+# Guards that need longer than --timeout, in seconds.
+SLOW = {"context-proxy-after-close": 1200}
+
 GROUPS: Dict[str, Tuple[str, ...]] = {
     "spoofing": (
         "animation-timing",
         "audio-matches-stock",
         "baseline-protections",
         "bundled-font-groups",
+        "config-round-trip",
         "context-app-version",
         "context-font-fallback",
         "context-font-list-replaces",
@@ -65,6 +70,7 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "headless-claimed-screen",
         "ipv4-only-network",
         "locale-explicit-names",
+        "media-codec-decoding-info",
         "media-devices-coherence",
         "native-line-break",
         "navigation-preconnect-proxied",
@@ -102,6 +108,7 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "about-pages-load",
         "addons-install-once",
         "closed-page-released",
+        "response-bodies-bounded",
         "context-process-isolation",
         "debug-logging-off",
         "download-options-legacy-interceptor",
@@ -109,11 +116,14 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "extension-startup-gc",
         "fonts-ready-driver",
         "force-scope-access",
+        "force-scope-access-locators",
         "humanize",
         "humanize-edge-deadlock",
         "humanize-mouse-trajectory",
         "humanize-pacing",
         "input-ack-backstop",
+        "input-after-page-close",
+        "intercepted-request-headers",
         "isolated-evaluate",
         "main-world-eval",
         "main-world-eval-globals",
@@ -121,10 +131,13 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "mouse-boundary-sweep",
         "near-edge-mouse-deadlock",
         "new-page-context-close",
+        "new-tab-context",
         "noop-mousemove-deadlock",
         "occluded-window-active",
         "pointer-lock-offscreen",
+        "popup-window-first-request",
         "proxy-auth-isolation",
+        "route-web-socket-isolated",
         "screencast-follows-scroll",
         "screenshot-canvas-release",
         "socks5-auth",
@@ -140,12 +153,13 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "worker-promise-attach",
     ),
     "parity": (
+        "addon-tabs",
+        "addon-tabs-while-driven",
         "bare-launch-host-fonts",
         "canvas-glyphs-as-windows",
         "browser-ui-branding",
         "certificate-revocations",
         "contentaccessible-parity",
-        "context-proxy-browser-traffic",
         "cpu-arm-raster-wide",
         "cpu-emulation-timing",
         "css-device-size-fractional",
@@ -165,6 +179,7 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "driven-input-driver-mode",
         "driven-input-timestamp-grid",
         "driven-key-repeat",
+        "driven-keys-page-change",
         "driven-move-coalescing",
         "driven-move-device-pixels",
         "driven-page-real-focus",
@@ -182,6 +197,7 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "home-directory-hidden",
         "juggler-initial-blank-context",
         "juggler-input-gate",
+        "juggler-input-new-page",
         "long-press-link-preview-parity",
         "measure-text-as-windows",
         "nimbus-without-normandy",
@@ -211,7 +227,21 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "windows-crt-math",
         "windows-exe-manifest",
         "windows-keyboard",
+        "windows-service-gpu-process",
         "windows-window-frame-headless",
+    ),
+    "proxy": (
+        "context-proxy-after-close",
+        "context-proxy-browser-traffic",
+        "doh-proxy-resolves-nothing-here",
+        "http3-https-record-socks5",
+        "http3-socks5-no-relay",
+        "http3-socks5-udp",
+        "https-first-proxy-dns",
+        "pac-failure-keeps-proxy",
+        "proxy-bypass-coalescing",
+        "socks5-optimistic-data",
+        "ublock-connections-socks5",
     ),
 }
 
@@ -306,7 +336,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     failed: List[str] = []
     for guard in selected:
-        proc = run([sys.executable, str(guard)], cwd=REPO_ROOT, env=env, timeout=args.timeout)
+        proc = run([sys.executable, str(guard)], cwd=REPO_ROOT, env=env, timeout=max(args.timeout, SLOW.get(guard.stem, 0)))
         outcome = evidence.PASS if proc.ok else evidence.FAIL
         result.record(f"patches/{guard.name}", outcome)
         if not proc.ok:

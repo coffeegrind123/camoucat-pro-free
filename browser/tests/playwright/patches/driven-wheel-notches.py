@@ -47,9 +47,21 @@ RECORD = """() => {
 }"""
 
 # stock 158.0.1, GTK/X11, one notch
-NOTCH = [["wheel", 1, 0, 6, -120], ["DOMMouseScroll", 3], ["MozMousePixelScroll", 60]]
-NOTCH_PX = 120
-# NOTCH's line is 20 CSS px at a devicePixelRatio of 1. A line is a whole number
+def notch(line_px):
+    return [["wheel", 1, 0, 6, -120], ["DOMMouseScroll", 3], ["MozMousePixelScroll", 3 * line_px]]
+
+
+# One wheel line: the maximum height of the scroller's primary font
+# (ScrollContainerFrame::GetLineScrollAmount), 20 px for Noto Sans at 14px. An
+# identity whose font list lacks it has another sans-serif.
+LINE_PX = """() => {
+  const c = document.createElement('canvas').getContext('2d');
+  c.font = getComputedStyle(document.getElementById('s')).font;
+  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = c.measureText('');
+  return fontBoundingBoxAscent + fontBoundingBoxDescent;
+}"""
+
+# The line is that height at a devicePixelRatio of 1. A line is a whole number
 # of device pixels, so at a drawn ratio it is another length (found by
 # lang315/camoufox 7c62064a, #841).
 AT_RATIO_1 = {"config": {"window.devicePixelRatio": 1}, "i_know_what_im_doing": True}
@@ -63,7 +75,7 @@ def probe(binary, os, turns, **launch):
         page.set_content(PAGE)
         page.mouse.move(190, 140)
         page.evaluate(RECORD)
-        out = {}
+        out = {"line_px": page.evaluate(LINE_PX)}
         for name, dy in turns:
             page.evaluate("() => { window.__events = []; document.getElementById('s').scrollTop = 0; }")
             page.mouse.wheel(0, dy)
@@ -130,6 +142,7 @@ def main() -> int:
         mac = probe(binary, "macos", (("slow", 16), ("turn", 100), ("long", 1000)))
         wheel_finished_first, contended = asyncio.run(contended_wheel(binary))
     failures = mac_failures(mac)
+    line_px = got["line_px"]
     if wheel_finished_first:
         failures.append("a click in another context waited for a long wheel to finish")
     if any(b - a < 10 for a, b in zip(contended, contended[1:])):
@@ -137,10 +150,10 @@ def main() -> int:
     for name, notches in (("one", 1), ("three", 3)):
         events, scrolled = got[name]
         shape = [e[:5] if e[0] == "wheel" else e for e in events]
-        if shape != NOTCH * notches:
-            failures.append(f"mouse.wheel ({name}) delivered {shape}, stock {NOTCH * notches}")
-        if scrolled != NOTCH_PX * notches:
-            failures.append(f"mouse.wheel ({name}) scrolled {scrolled} px, stock {NOTCH_PX * notches}")
+        if shape != notch(line_px) * notches:
+            failures.append(f"mouse.wheel ({name}) delivered {shape}, stock {notch(line_px) * notches}")
+        if scrolled != 6 * line_px * notches:
+            failures.append(f"mouse.wheel ({name}) scrolled {scrolled} px, stock {6 * line_px * notches}")
         stamps = [e[5] for e in events if e[0] == "wheel"]
         gaps = [b - a for a, b in zip(stamps, stamps[1:])]
         if any(g < 10 for g in gaps):

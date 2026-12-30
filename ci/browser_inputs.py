@@ -89,6 +89,7 @@ NON_NATIVE_SCRIPTS = frozenset(
         "browser/scripts/gen-contentaccessible-manifest.py",
         "browser/scripts/gen-font-bases.py",
         "browser/scripts/gen-fonts-json.py",
+        "browser/scripts/upgrade_check.py",
         "browser/scripts/verify-fonts.py",
     }
 )

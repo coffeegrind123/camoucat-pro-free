@@ -62,7 +62,7 @@ BROWSER = configure(Browser(
     ),
     summary_order=(
         "native_rules", "patches_apply", "build", "patch_guards",
-        "patch_guards_spoofing", "patch_guards_automation", "patch_guards_parity",
+        "patch_guards_spoofing", "patch_guards_automation", "patch_guards_parity", "patch_guards_proxy",
         "skiplist_audit", "native_browser", "build_tester", "playwright",
         "native_growth",
     ),

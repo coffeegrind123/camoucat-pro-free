@@ -76,7 +76,6 @@ async def _check(url, spoofed_os, config=None) -> bool:
         os=spoofed_os,
         firefox_user_prefs={"media.navigator.permission.disabled": True},
         config=config,
-        i_know_what_im_doing=bool(config),
     )) as browser:
         page = await browser.new_page()
         await page.goto(url)

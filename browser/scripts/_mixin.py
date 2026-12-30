@@ -42,6 +42,8 @@ def get_options():
     """Get options"""
     parser = optparse.OptionParser()
     parser.add_option('--mozconfig-only', dest='mozconfig_only', default=False, action="store_true")
+    parser.add_option('--no-lto', dest='no_lto', default=False, action="store_true",
+                      help="build without LTO on a machine too small for its link; scripts/package.py refuses the result")
     return parser.parse_args()
 
 
@@ -56,6 +58,19 @@ def find_src_dir(root_dir='.', version=None, release=None):
         if os.path.isdir(folder) and folder.startswith('camoucat-'):
             return os.path.join(root_dir, folder)
     raise FileNotFoundError('No camoucat-* folder found')
+
+
+# The last line of a mozconfig written with --no-lto (`make dir lto=off`).
+NO_LTO = "ac_add_options --disable-lto"
+
+
+def refuse_no_lto(src_dir):
+    """Exit if the tree is set to build without LTO: nothing built like that is
+    packaged, tested or released (ci/tribal-rules.yml: builds-are-optimized-like-stock)."""
+    with open(os.path.join(src_dir, 'mozconfig'), encoding='utf-8') as f:
+        if NO_LTO in f.read().splitlines():
+            sys.exit(f"{src_dir} is set to build without LTO, for local use only: "
+                     "run `make set-target` and `make build` before packaging it")
 
 
 def get_moz_target(target, arch):
@@ -127,6 +142,10 @@ def list_patches(root_dir='../patches', suffix='*.patch'):
     return sorted(list_files(root_dir, suffix), key=os.path.basename)
 
 
+# How patch.py applies a patch: any fuzz or reject fails the stack.
+PATCH_COMMAND = ('patch', *PATCH_FLAGS, '--no-backup-if-mismatch', '-i')
+
+
 def script_exit(statuscode):
     """Exit the script"""
     if (time.time() - start_time) > 60:
@@ -154,6 +173,7 @@ def run(cmd, exit_on_fail=True, do_print=True):
 
 
 __all__ = [
+    'PATCH_COMMAND',
     'PATCH_FLAGS',
     'get_moz_target',
     'host_build_target',

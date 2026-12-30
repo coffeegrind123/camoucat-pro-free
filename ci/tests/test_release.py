@@ -5,6 +5,8 @@ import json
 import re
 import shutil
 import tomllib
+import zipfile
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -157,6 +159,7 @@ def test_the_train_hands_its_promotion_to_the_prereleases_commit(monkeypatch, tm
     prerelease's commit does not have (the train of 2026-12-01 failed on one), so
     it releases nothing itself: no `sha`, only what to hand off."""
     sha = "b" * 40
+    checked = []
 
     def fake_run(cmd, **_):
         out = "v0.5.9\nv0.5.10b3\nv159.0-beta.44" if cmd[:2] == ["git", "tag"] else sha
@@ -164,8 +167,32 @@ def test_the_train_hands_its_promotion_to_the_prereleases_commit(monkeypatch, tm
 
     monkeypatch.setattr(release, "run", fake_run)
     monkeypatch.setattr(release, "require_no_regressions", lambda: None)
+    monkeypatch.setattr(release, "require_release_check", lambda commit: checked.append(commit))
     assert _target(monkeypatch, tmp_path, "schedule", "refs/heads/main") == {
         "train_sha": sha, "train_tag": "v0.5.10"}
+    assert checked == [sha]
+
+
+@pytest.mark.parametrize("statuses, ok", [
+    ([], False),
+    ([{"context": "release-check", "state": "failure"}], False),
+    ([{"context": "another", "state": "success"}], False),
+    ([{"context": "release-check", "state": "success"}], True),
+])
+def test_only_a_prerelease_that_passed_becomes_stable(monkeypatch, statuses, ok):
+    """A stable tag pushed by hand passes the same check as the train's."""
+    asked = []
+    monkeypatch.setattr(release, "http_json", lambda url, **_: asked.append(url) or {"statuses": statuses})
+    monkeypatch.setattr(release, "_head", lambda: "c" * 40)
+    monkeypatch.setattr(release, "run", lambda *_, **__: SimpleNamespace(ok=True))
+    monkeypatch.setattr(release, "_require_tested", lambda sha: None)
+    promote = argparse.Namespace(tag="v0.5.13")
+    if ok:
+        assert release.cmd_check_promotable(promote) == 0
+    else:
+        with pytest.raises(SystemExit):
+            release.cmd_check_promotable(promote)
+    assert "/commits/" + "c" * 40 + "/status" in asked[0]
 
 
 def test_a_prerelease_is_cut_from_main_only(monkeypatch):
@@ -585,3 +612,56 @@ def test_the_camoufox_package_depends_on_this_forks_camoucat_alone():
                      ("pypi/camoufox/LICENSE", f"{release.PYPI_DIR}/camoucat/LICENSE"),
                      ("npm/LICENSE", f"{release.NPM_DIR}/LICENSE")):
         assert (old / copy).read_bytes() == (new / of).read_bytes(), copy
+
+
+def _zip_entry(name, mode):
+    info = zipfile.ZipInfo(name, date_time=(2026, 11, 1, 12, 0, 0))
+    info.create_system = 3
+    info.external_attr = mode << 16
+    info.compress_type = zipfile.ZIP_DEFLATED
+    return info
+
+
+def test_signed_executables_replace_theirs_and_every_other_entry_is_kept(tmp_path):
+    package = tmp_path / "camoucat-win.x86_64.zip"
+    with zipfile.ZipFile(package, "w") as z:
+        z.writestr(_zip_entry("camoucat.exe", 0o100755), b"unsigned exe")
+        z.writestr(_zip_entry("gmp-clearkey/0.1/clearkey.dll", 0o100644), b"unsigned dll")
+        z.writestr(_zip_entry("fonts/W/ヒラギノ角ゴシック W3.ttc", 0o100644), b"font")
+        z.writestr(_zip_entry("addons/UBO/", 0o40755), b"")
+    before = {i.filename: i for i in zipfile.ZipFile(package).infolist()}
+
+    out = tmp_path / "pe"
+    release.main(["pe-extract", "--zip", str(package), "--dir", str(out)])
+    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == [
+        "camoucat.exe", "gmp-clearkey/0.1/clearkey.dll"]
+    (out / "camoucat.exe").write_bytes(b"signed exe")
+    (out / "gmp-clearkey/0.1/clearkey.dll").write_bytes(b"signed dll")
+    release.main(["pe-replace", "--zip", str(package), "--dir", str(out)])
+
+    with zipfile.ZipFile(package) as z:
+        assert [i.filename for i in z.infolist()] == list(before)
+        assert z.read("camoucat.exe") == b"signed exe"
+        assert z.read("gmp-clearkey/0.1/clearkey.dll") == b"signed dll"
+        assert z.read("fonts/W/ヒラギノ角ゴシック W3.ttc") == b"font"
+        for info in z.infolist():
+            old = before[info.filename]
+            assert (info.external_attr, info.create_system, info.date_time, info.compress_type) == (
+                old.external_attr, old.create_system, old.date_time, old.compress_type)
+    assert not list(tmp_path.glob("*.zip.*"))
+
+
+def test_a_package_without_executables_is_refused(tmp_path):
+    package = tmp_path / "camoucat-lin.x86_64.zip"
+    with zipfile.ZipFile(package, "w") as z:
+        z.writestr(_zip_entry("camoucat-bin", 0o100755), b"elf")
+    with pytest.raises(SystemExit):
+        release.main(["pe-extract", "--zip", str(package), "--dir", str(tmp_path / "pe")])
+
+
+def test_a_package_with_a_path_outside_it_is_refused(tmp_path):
+    package = tmp_path / "win.zip"
+    with zipfile.ZipFile(package, "w") as z:
+        z.writestr("../outside.exe", b"pe")
+    with pytest.raises(SystemExit):
+        release.main(["pe-extract", "--zip", str(package), "--dir", str(tmp_path / "pe")])

@@ -39,6 +39,8 @@ TREE_ARTIFACT = "tested-tree-"
 # The build job's evidence, named per attempt (older runs: without the suffix).
 BUILD_RESULTS = re.compile(r"results-build(-attempt\d+)?")
 RESULTS_ARTIFACT = "results-"
+# The build job's evidence, named per attempt (older runs: without the suffix).
+BUILD_RESULTS = re.compile(r"results-build(-attempt\d+)?")
 
 
 @dataclass

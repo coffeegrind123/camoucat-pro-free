@@ -17,7 +17,8 @@ import sys
 from dataclasses import dataclass
 
 from _mixin import (
-    PATCH_FLAGS,
+    NO_LTO,
+    PATCH_COMMAND,
     find_src_dir,
     get_moz_target,
     get_options,
@@ -115,9 +116,9 @@ class Patcher:
         # Apply patch interactively - don't capture stdout/stderr at all
         # This allows prompts to show immediately and user can respond
         # --forward flag: skip patches that appear to be already applied
-        # PATCH_FLAGS includes --fuzz=0: fuzz and rejects must fail the stack.
+        # PATCH_COMMAND includes --fuzz=0: fuzz and rejects must fail the stack.
         result = subprocess.run(
-            ['patch', *PATCH_FLAGS, '--no-backup-if-mismatch', '-i', patch_file],
+            [*PATCH_COMMAND, patch_file],
             stdin=sys.stdin,
             stdout=sys.stdout,
             stderr=sys.stderr,
@@ -162,7 +163,11 @@ class Patcher:
             with open(target_mozconfig, encoding='utf-8') as f:
                 content += f.read()
 
-        print(f"-> Writing mozconfig, target is {self.moz_target}")
+        if options.no_lto:
+            # configure takes the last value given for an option.
+            content += f"\n{NO_LTO}\n"
+
+        print(f"-> Writing mozconfig, target is {self.moz_target}" + (", without LTO" if options.no_lto else ""))
         with open("mozconfig", 'w', encoding='utf-8') as f:
             f.write(content)
 

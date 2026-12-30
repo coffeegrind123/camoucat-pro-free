@@ -33,7 +33,7 @@ in full.
 | `static` | `ci.run_native --subset rules`, `pytest ci/tests`, `browser/scripts/check-input-dispatch.py` | Settled decisions still hold, the skiplist is valid, input goes through one chokepoint, the pipeline reports honestly |
 | `build` / `fetch-browser` | `ci.run_prepare`, `ci.run_build` | The browser under test: built and packaged from this branch by the command a release's build runs, or the published release built from the same sources |
 | `preflight` | `ci.run_prepare`, `ci.run_build --preflight` | Each target only a release builds (linux arm64, windows x86_64 and i686, macos x86_64 and arm64) configures, passes the export tiers, and compiles every source file a patch or an addition touches ([below](#what-a-release-builds)) |
-| `patch-guards` | `ci.run_patch_guards --group spoofing\|automation\|parity`, `ci.run_skiplist_audit` | One guard per shipped behaviour ([`browser/tests/playwright/`](../browser/tests/playwright/README.md)); every skiplist entry still fails |
+| `patch-guards` | `ci.run_patch_guards --group spoofing\|automation\|parity\|proxy`, `ci.run_skiplist_audit` | One guard per shipped behaviour ([`browser/tests/playwright/`](../browser/tests/playwright/README.md)); every skiplist entry still fails |
 | `build-tester` | `ci.run_build_tester` | The raw binary against the anti-detect checks ([README](../browser/tests/build-tester/README.md)) |
 | `playwright` | `ci.run_playwright --shard i/6` | Upstream playwright-python's suite, plus [`browser/tests/playwright/camoucat/`](../browser/tests/playwright/camoucat/README.md) |
 | `native` | `ci.run_native --subset browser` | Leaks, context isolation, crash recovery ([below](#camoucats-own-suite)) |
@@ -230,7 +230,12 @@ world, so anything the page itself does never reaches it. In the sync API no
 timeout can stop such a hang cleanly. Those modules are listed in
 `ISOLATION_HANGS` in `ci/run_playwright.py` and run directly in the main world,
 counted as fallbacks. The `route_web_socket` gap is real for users too:
-[#775](https://github.com/daijro/camoucat/issues/775).
+[#775](https://github.com/daijro/camoucat/issues/775). Interim: under isolation
+`route_web_socket()` now raises a clear protocol error instead of silently
+doing nothing (guard `route-web-socket-isolated`); the upstream tests above
+still belong in `ISOLATION_HANGS`, because they assert working routing and so
+still need the main world to pass. Full isolation-compatible interception
+remains future work under [#775](https://github.com/daijro/camoucat/issues/775).
 
 ### The skiplist
 
@@ -370,6 +375,42 @@ so a fresh profile's uBO starts warm. The test pipeline resolves its own pin onc
 per run, stages it into both built and restored browsers and seeds each
 (`browser/scripts/seed-ubo.sh`).
 
+### Signing
+
+`sign-windows` signs with [Azure Artifact
+Signing](https://learn.microsoft.com/azure/artifact-signing/). The certificate
+names the publisher whose identity Microsoft validated. It lives three days, so
+every signature is timestamped. Windows checks the signature when it runs a
+file; no page can see it. While the
+`ARTIFACT_SIGNING_ACCOUNT` variable is unset the job is skipped and the packages
+are published unsigned; once it is set, a failure to sign stops the release. One-time setup:
+
+1. In a pay-as-you-go Azure subscription, create an Artifact Signing account
+   and pass its organization identity validation.
+2. Create a **Public Trust** certificate profile on the validated identity.
+3. Register an app in Microsoft Entra ID. Give it a federated credential for
+   GitHub Actions with the subject `repo:daijro/camoucat:environment:release-signing`,
+   and the **Artifact Signing Certificate Profile Signer** role on the
+   certificate profile.
+4. In the repository, create the `release-signing` environment and limit its
+   deployment branches to `main`. Without that limit, a workflow on any branch
+   could sign its own files as the publisher.
+5. Set these repository variables, `ARTIFACT_SIGNING_ACCOUNT` last. They are
+   identifiers, not secrets:
+
+   | Variable | Value |
+   |---|---|
+   | `AZURE_CLIENT_ID` | The app registration's application (client) ID |
+   | `AZURE_TENANT_ID` | The Entra tenant ID |
+   | `AZURE_SUBSCRIPTION_ID` | The subscription holding the signing account |
+   | `ARTIFACT_SIGNING_ENDPOINT` | The account's region endpoint, such as `https://eus.codesigning.azure.net/` |
+   | `ARTIFACT_SIGNING_ACCOUNT` | The signing account's name |
+   | `ARTIFACT_SIGNING_PROFILE` | The certificate profile's name |
+
+`python3 -m ci.release pe-extract --zip <package> --dir <dir>` and `pe-replace`
+with the same arguments take the files out of a
+package and put the signed ones back, keeping every entry's Unix mode.
+
 ### The camoufox packages
 
 Camoucat was called Camoufox. [`packages/camoufox/`](../packages/camoufox) holds the PyPI and npm
@@ -406,7 +447,7 @@ check another release.
 | `python3 -m ci.run_prepare` | | `make setup-minimal`, `dir`, `mozbootstrap` |
 | `python3 -m ci.run_build` | | The browser build and package for linux x86_64; `--target`, `--arch` for another |
 | `python3 -m ci.run_build --target windows --arch x86_64 --preflight` | | Preflight one target |
-| `python3 -m ci.run_patch_guards --binary <bin>` | yes | Patch guards; `--group spoofing\|automation\|parity`, `--only <name>` |
+| `python3 -m ci.run_patch_guards --binary <bin>` | yes | Patch guards; `--group spoofing\|automation\|parity\|proxy`, `--only <name>` |
 | `env -u DISPLAY -u WAYLAND_DISPLAY python3 -m ci.run_patch_guards --binary <bin> --only webgl-headless-parity` | yes | Native-headless WebGL renders and reports the pinned GPU without X11 ([design note](../docs/headless-webgl.md)) |
 | `python3 -m ci.run_patch_guards --binary <bin> --only stock-gpu-parity` | yes | WebGL and WebGPU against stock Firefox of the same version, downloaded into `.ci-work` ([upgrade step](../docs/patch-upgrading-guide.md#browser-owned-gpu-values)) |
 | `python3 -m ci.run_build_tester --binary <bin>` | yes | build-tester |
@@ -425,6 +466,7 @@ check another release.
 | `<venv>/bin/python ci/check_wrapper.py [--launcher camoufox] [--npm-dir DIR]` | | An installed wrapper is camoucore's launcher (run outside the checkout); `--launcher camoufox` for the wrapper under its old name |
 | `python3 -m ci.check_no_driver` | | No launcher code in this repository, and no import of an unaliased `camoucat.<module>` |
 | `python3 -m ci.check_driver_ref --on-main` | | `ci/driver-ref` is empty or a full camoucore commit, as `main` requires |
+| `python3 browser/scripts/upgrade_check.py [version]` | | Which patches would not apply to another Firefox ([upgrade step](../docs/patch-upgrading-guide.md#step-1-bump-the-version-and-find-the-broken-patches)); [`upgrade-check.yml`](../.github/workflows/upgrade-check.yml) runs it weekly |
 | `python3 browser/scripts/fetch-ubo.py resolve` | | The uBlock Origin release a cut would bundle |
 | `make -C browser stage-ubo` | | Bundle it into your build tree's `dist/bin`, as packaging does |
 | `python3 -m pytest ci/tests -q` | | The pipeline's own tests |

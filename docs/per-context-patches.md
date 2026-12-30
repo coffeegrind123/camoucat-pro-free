@@ -7,6 +7,26 @@ sessions that do not correlate. The launchers use them through `NewContext()`
 [TypeScript](https://github.com/coffeegrind123/camoucore/blob/main/typescript/camoucat/docs/README.md#one-browser-many-identities)); this page is
 for people working on the patches or driving the browser without a launcher.
 
+## New tabs and windows
+
+Set the boolean Firefox preference `camoucat.inheritContext` to `true` to
+keep new tabs and ordinary browser windows in the source container from
+their first request. The preference is off by default.
+
+- **New tab** and **New window** (**Ctrl+T** and **Ctrl+N**, or **Cmd+T** and
+  **Cmd+N** on macOS) use the selected tab's container. This also applies
+  when Firefox opens a tab from a double-click or middle-click on empty
+  tab strip space.
+- **Open Link in New Window** uses the container of the page with the link.
+  Specifying a URL alone does not select a different container.
+- An explicit container ID, including zero for the default container, takes
+  precedence. Firefox keeps the opener's container for page-created popups
+  and preserves the container of a tab being moved or restored.
+
+The preference does not assign a regular container to a private window.
+A window started without a source keeps Firefox's default behavior.
+Playwright's `context.newPage()` still uses the requested context.
+
 ## The setters
 
 Each per-context patch adds a function to `window`. A setter stores its value
@@ -177,7 +197,7 @@ Nothing stores a fallback copy under context 0.
 | `screen-spoofing.patch` | `nsScreen::GetRect`, `nsDeviceContext`, `nsMediaFeatures.cpp` | CSS `device-width` and `color` agree with `screen.*`. |
 | `navigator-spoofing.patch` | `Navigator::GetPlatform`, `GetOscpu`, `HardwareConcurrency`, `GetUserAgent`, `GetAppVersion`; the `WorkerNavigator` versions of platform, cores, UA and appVersion | Falls back to `navigator.*` in `CAMOU_CONFIG`. |
 | `zzz-context-locale.patch` | `BrowsingContext::DidSet(LanguageOverride)`, worker request channels, `RemoteWorkerChild`, content-process app locales and chrome, `JS::RealmBehaviors::setLocaleOverride` | Stores a context locale for service workers and worker requests, makes the context's process default locale follow it, expands its language list, and selects its chrome and built-in strings. A context given a language list ("de, en-US, en") takes its first entry as the locale wherever one is read, realm overrides included, and negotiates the built-in strings from the whole list. The launch locale remains the fallback. |
-| `webrtc-ip-spoofing.patch` | `SanitizeSDPForIPLeak`, `CandidateReady`, candidate `.address`/`.relatedAddress`, `getStats()`, `UpdateDefaultCandidate`, `NrSocketBase::CreateSocket` | Forces `default_address_only` while spoofing; loopback, link-local and private addresses are left alone. UDP candidate ports come from the ephemeral range of the identity's OS (`MaskConfig::SpoofedEphemeralPorts()`), so a Windows identity on Linux never shows a Linux port. |
+| `webrtc-ip-spoofing.patch` | `CandidateReady`, candidate `.address`/`.relatedAddress`, `getStats()`, `UpdateDefaultCandidate`, `NrSocketBase::CreateSocket` | Forces `default_address_only` while spoofing; loopback, link-local and private addresses are left alone. UDP candidate ports come from the ephemeral range of the identity's OS (`MaskConfig::SpoofedEphemeralPorts()`), so a Windows identity on Linux never shows a Linux port. |
 | `webgl-spoofing.patch` | `ClientWebGLContext::GetParameter`, `GetShaderPrecisionFormat`, `IsSupported`, `GetSupportedExtensions` | Per context: vendor, renderer, and that GPU's parameters, extensions and shader precisions, else `CAMOU_CONFIG`'s. A WebGL context parses its browsing context's tables once (shared per process) and indexes them as the launch config is indexed. Whether WebGL2 exists stays the launch's `webgl.enable-webgl2` pref. Works from `OffscreenCanvas` in workers. |
 | `font-list-spoofing.patch` | `gfxPlatformFontList::FindAndAddFamiliesLocked`, `gfxUserFontSet::DoLoadNextSrc` | A thread-local context id, set by an RAII guard in `FontFaceSet::Check/Load` and `gfxFontGroup::EnsureFontList`, avoids changing ~50 signatures. The list is in the shared store, so it holds in every content process. An `OffscreenCanvas` in a worker takes the worker's context (`anti-font-fingerprinting.patch`); other worker lookups are not filtered. The `local()` check filters by the resolved family, as the global mask in `font-hijacker.patch` does (chrome is exempt), and takes its context from the font set's principal, which documents and workers both have; per-character fallback follows the context's list too (`fontlist-fallback-per-context.patch`). #759. |
 | `fontconfig-memo-per-context.patch` | `gfxFcPlatformFontList::FindAndAddFamiliesLocked`, `FindGenericFamilies` | Linux only. fontconfig's family-name memos sit in front of the font-list gate, so they are keyed by context and dropped whenever a list is installed in the process; otherwise the first context to resolve a family answered for every context sharing the process. |

@@ -128,7 +128,7 @@ def probe(binary):
 def probe_mac(binary):
     from camoucat.sync_api import Camoucat
 
-    with Camoucat(executable_path=str(binary), headless=True, os="macos") as browser:
+    with Camoucat(executable_path=str(binary), headless=True, os="macos", i_know_what_im_doing=True) as browser:
         page = browser.new_page()
         page.set_content(PAGE)
         page.evaluate(RECORD)
