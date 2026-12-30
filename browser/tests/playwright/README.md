@@ -10,11 +10,12 @@ check; these are the most direct evidence that a Firefox bump did not quietly
 neuter a patch that still applies cleanly — the failure a compile check cannot
 catch.
 
-Each guard belongs to one of three groups (`GROUPS` in
+Each guard belongs to one of four groups (`GROUPS` in
 `ci/run_patch_guards.py`), and CI runs each group as its own job:
 
 - **spoofing**: a spoofed value still reaches the page and holds together (media devices, voices, fonts, the touchscreen digitizer, the sealed setters, …);
 - **automation**: Playwright stays invisible to the page and never deadlocks it (isolated evaluate, trusted events, edge-case mouse input, …);
+- **proxy**: nothing goes around a proxy, and a site sees a Firefox at its exit (HTTP/3 over SOCKS5, DNS, closed contexts, PAC failures).
 - **parity**: what a page or the OS can observe matches stock Firefox (content-accessible files, GPU probes, browser-owned WebGL and WebGPU values against stock Firefox of the same version, the popup blocker, the Windows manifest, …).
 
 A new guard must be added to a group; `ci/tests` fails until it is.

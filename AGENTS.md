@@ -419,7 +419,7 @@ deletion are disabled. Run the suite that covers your change while you work:
 
 | You changed | Run |
 |---|---|
-| Patches, C++, Juggler | `make -C browser verify-patches compare=true`, then `python3 -m ci.run_build_tester --binary <camoucat-bin>` and `python3 -m ci.run_patch_guards --binary <camoucat-bin>` (one guard per shipped behaviour, in groups `spoofing`, `automation` and `parity`) |
+| Patches, C++, Juggler | `make -C browser verify-patches compare=true`, then `python3 -m ci.run_build_tester --binary <camoucat-bin>` and `python3 -m ci.run_patch_guards --binary <camoucat-bin>` (one guard per shipped behaviour, in groups `spoofing`, `automation`, `parity` and `proxy`) |
 | Automation behaviour | `make -C browser tests`, the upstream Playwright suite with `ci/skiplist.yml` applied |
 | `ci/` itself | `python3 -m pytest ci/tests -q` |
 

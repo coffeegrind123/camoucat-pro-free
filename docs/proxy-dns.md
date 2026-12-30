@@ -9,7 +9,7 @@ what the proxy has to do for it to hold.
 
 ## The three cases
 
-| | SOCKS5, `proxy_dns="exit"` | SOCKS5, `proxy_dns="doh"` (default) | HTTP proxy |
+| | SOCKS5, `proxy_dns="exit"` (default) | SOCKS5, `proxy_dns="doh"` | HTTP proxy |
 |---|---|---|---|
 | Who resolves a name | the proxy | the browser, by DoH through the proxy | the proxy |
 | The proxy is given | names | addresses | names |
@@ -21,10 +21,10 @@ what the proxy has to do for it to hold.
 | Speculative connections (`<link rel=preconnect>`) | none, as Firefox has behind any proxy | none | none |
 
 HTTP/3 needs nothing set: with a SOCKS5 proxy that grants UDP ASSOCIATE it is
-used in both modes. This fork's launcher uses `doh` when `proxy_dns` is left out
-behind a SOCKS5 proxy (upstream's uses `exit`): it uses HTTP/3 a connection
-sooner and sends real ECH. A proxy that refuses the DoH host leaves it no
-resolver, and every page then fails: pass `proxy_dns="exit"` there.
+used in both modes. `exit` is the default because it asks nothing of the proxy
+but what a SOCKS5 proxy does. `doh` uses HTTP/3 a connection sooner and sends
+real ECH, but a proxy that refuses the DoH host leaves it no resolver, and
+every page then fails.
 
 `proxy_dns` is a launch option of both packages. It applies to the launch
 proxy. A context given its own proxy (`NewContext(proxy=...)`,

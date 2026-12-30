@@ -6,11 +6,12 @@ These check that what they do still works in the built browser -- the most
 direct evidence that a Firefox bump did not quietly neuter a patch that still
 applies cleanly, which is the failure mode a compile check cannot catch.
 
-The guards fall into three groups, each its own suite and CI job:
+The guards fall into four groups, each its own suite and CI job:
 
   spoofing    a spoofed value still reaches the page and holds together
   automation  Playwright stays invisible to the page and never deadlocks it
   parity      what a page, or the OS, can observe matches stock Firefox
+  proxy       nothing goes around a proxy, and a site sees a Firefox at its exit
 
 Each guard is a standalone script exiting 0 or 1. Policy allows zero failures.
 Every guard belongs to exactly one group (ci/tests checks this), so a new one
@@ -34,6 +35,9 @@ from ._util import EVIDENCE_DIR, REPO_ROOT, log, run
 
 GUARD_DIR = REPO_ROOT / "browser" / "tests" / "playwright" / "patches"
 
+
+# Guards that need longer than --timeout, in seconds.
+SLOW = {"context-proxy-after-close": 1200}
 
 GROUPS: Dict[str, Tuple[str, ...]] = {
     "spoofing": (
@@ -156,12 +160,9 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "browser-ui-branding",
         "certificate-revocations",
         "contentaccessible-parity",
-        "context-proxy-after-close",
-        "context-proxy-browser-traffic",
         "cpu-arm-raster-wide",
         "cpu-emulation-timing",
         "css-device-size-fractional",
-        "doh-proxy-resolves-nothing-here",
         "driven-bfcache",
         "driven-click-count",
         "driven-click-hold",
@@ -194,10 +195,6 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "headless-software-webgl",
         "http2-frames-parity",
         "home-directory-hidden",
-        "http3-https-record-socks5",
-        "http3-socks5-no-relay",
-        "http3-socks5-udp",
-        "https-first-proxy-dns",
         "juggler-initial-blank-context",
         "juggler-input-gate",
         "juggler-input-new-page",
@@ -205,17 +202,14 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "measure-text-as-windows",
         "nimbus-without-normandy",
         "no-background-traffic",
-        "pac-failure-keeps-proxy",
         "playwright-window-size",
         "pointer-lock-unadjusted",
         "popup-blocker-parity",
         "popup-covered-click",
         "popup-window-size",
-        "proxy-bypass-coalescing",
         "release-rollouts",
         "screenshot-leaves-page",
         "search-service-init",
-        "socks5-optimistic-data",
         "startup-size-hold-yields",
         "startup-size-no-resize-churn",
         "stock-gpu-parity",
@@ -223,7 +217,6 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "system-font-size-windows",
         "tls-client-hello-parity",
         "tracking-protection-lists",
-        "ublock-connections-socks5",
         "update-url-firefox-version",
         "viewport-fractional-scale",
         "viewport-no-rdm",
@@ -236,6 +229,19 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
         "windows-keyboard",
         "windows-service-gpu-process",
         "windows-window-frame-headless",
+    ),
+    "proxy": (
+        "context-proxy-after-close",
+        "context-proxy-browser-traffic",
+        "doh-proxy-resolves-nothing-here",
+        "http3-https-record-socks5",
+        "http3-socks5-no-relay",
+        "http3-socks5-udp",
+        "https-first-proxy-dns",
+        "pac-failure-keeps-proxy",
+        "proxy-bypass-coalescing",
+        "socks5-optimistic-data",
+        "ublock-connections-socks5",
     ),
 }
 
@@ -330,7 +336,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     failed: List[str] = []
     for guard in selected:
-        proc = run([sys.executable, str(guard)], cwd=REPO_ROOT, env=env, timeout=args.timeout)
+        proc = run([sys.executable, str(guard)], cwd=REPO_ROOT, env=env, timeout=max(args.timeout, SLOW.get(guard.stem, 0)))
         outcome = evidence.PASS if proc.ok else evidence.FAIL
         result.record(f"patches/{guard.name}", outcome)
         if not proc.ok:

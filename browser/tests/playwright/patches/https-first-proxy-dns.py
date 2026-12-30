@@ -137,7 +137,6 @@ async def run(scheme: str, given: str) -> tuple[dict, list, set, set]:
             args=marionette_args(), exclude_addons=[DefaultAddons.UBO],
             env={**marionette_env(), "MOZ_LOG": "sync,nsHostResolver:5", "MOZ_LOG_FILE": f"{log}/resolver"},
             firefox_user_prefs={"marionette.port": port}, **(proxy if given == "launch" else {}),
-            proxy_dns="exit",  # the launcher's default for SOCKS5 resolves by DoH, which this proxy does not serve
         ).__aenter__()
         try:
             window = await browser.new_page()

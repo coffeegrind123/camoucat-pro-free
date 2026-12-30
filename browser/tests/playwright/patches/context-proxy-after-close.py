@@ -257,7 +257,6 @@ class Session:
             args=marionette_args(), exclude_addons=[DefaultAddons.UBO],
             env={**marionette_env(), "MOZ_LOG": "sync,nsHostResolver:5", "MOZ_LOG_FILE": f"{self.logs.name}/resolver"},
             firefox_user_prefs={"marionette.port": self.marionette_port, **self.prefs}, **self.launch_proxy,
-            proxy_dns="exit",  # the launcher's default for SOCKS5 resolves by DoH, which these proxies do not serve
         ).__aenter__()
         await self.browser.new_page()  # keeps the browser in use
         return self
@@ -370,6 +369,11 @@ async def changed_while_asked(session: Session, wire: Wire, first: Proxy, second
     first.asks.clear()
     first.given.clear()
     first.kept_waiting = 0
+    # A context keeps its proxy login (proxy-auth-isolation.patch) and would send
+    # it unasked, so it is dropped: the proxy has to ask.
+    await session.js(REGISTRY + "const context = [...registry._userContextIdToBrowserContext.values()].at(-1); "
+                     "Services.obs.notifyObservers(null, 'camoufox-clear-auth-cache-data', "
+                     "JSON.stringify({userContextId: context.userContextId}));")
     # A host the page has no connection for.
     await page.evaluate("u => { fetch(u, {mode: 'no-cors'}).catch(() => 0); }", wire.targets("asked-late")[0])
     await wire.until(lambda: first.kept_waiting)
