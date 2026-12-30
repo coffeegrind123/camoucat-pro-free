@@ -8,12 +8,9 @@ redirect here.
 
 This fork follows upstream `main` and pins Firefox `159.0.1` / Camoufox `beta.35`
 in [`browser/upstream.sh`](browser/upstream.sh). The current release is
-[`v159.0.1-beta.35-cg.25`](https://github.com/coffeegrind123/camoucat-pro-free/releases/tag/v159.0.1-beta.35-cg.25),
-built from [e6ef481](https://github.com/coffeegrind123/camoucat-pro-free/commit/e6ef4818e7679a084100cffc8be091ad9d38f710),
-which includes upstream edc1465ad; `cg.24` stays published as the rollback, with
-its launcher from [5f67721](https://github.com/coffeegrind123/camoucat-pro-free/commit/5f6772166f48c4a0ff63a3ea8d7128e57c697754)
-rather than from its tag, whose launcher draws a Windows identity's form
-controls in the wrong font.
+[`v159.0.1-beta.35-cg.26`](https://github.com/coffeegrind123/camoucat-pro-free/releases/tag/v159.0.1-beta.35-cg.26),
+built from [14d0e63](https://github.com/coffeegrind123/camoucat-pro-free/commit/14d0e635e313339e02592f3639da9fc3e844fb1b),
+which includes upstream 3181600ce; `cg.25` stays published as the rollback.
 Fixes are offered upstream when
 appropriate.
 
@@ -739,7 +736,7 @@ the rename, for wrappers up to `cg.22`). A stamped pin names its
 fork tag. The source is also available explicitly:
 
 ```bash
-camoucat fetch camoucatprofree/159.0.1-beta.35-cg.25
+camoucat fetch camoucatprofree/159.0.1-beta.35-cg.26
 ```
 
 The release zip can still be installed manually and passed through
